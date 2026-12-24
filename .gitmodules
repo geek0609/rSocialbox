@@ -1,0 +1,3 @@
+[submodule "capnp"]
+	path = capnp
+	url = https://github.com/nosial/Socialbox-CapnProto.git
