@@ -1,3 +1,5 @@
+//! What the protocol fixes: its version, constants, methods and errors.
+
 use crate::error::{Error, Result};
 
 /// The protocol version (`major.minor`).
@@ -372,6 +374,10 @@ pub mod constant {
     pub const MAX_PICTURE_SIZE: i64 = 256 * 1024;
     /// The largest side of a display picture.
     pub const MAX_PICTURE_DIMENSION: i64 = 1_024;
+    /// The largest picture of an alias.
+    pub const MAX_ALIAS_PICTURE_SIZE: i64 = 32 * 1024;
+    /// The largest side of an alias's picture.
+    pub const MAX_ALIAS_PICTURE_DIMENSION: i64 = 256;
     /// Frames of an animated display picture.
     pub const MAX_PICTURE_FRAMES: i64 = 120;
     /// How long an animated display picture plays.
@@ -714,349 +720,184 @@ mod tests {
 
 /// RPC method names, of the core and the function sets.
 pub mod method {
-    #[allow(missing_docs)]
+    #![allow(missing_docs)]
+
     pub const PING: &str = "ping";
-    #[allow(missing_docs)]
     pub const SERVER_GET_INFO: &str = "serverGetInfo";
-    #[allow(missing_docs)]
     pub const SESSIONS_LIST_METHODS: &str = "sessionsListMethods";
-    #[allow(missing_docs)]
     pub const ACCOUNTS_GET_SELF: &str = "accountsGetSelf";
-    #[allow(missing_docs)]
     pub const SESSIONS_GET_STATE: &str = "sessionsGetState";
-    #[allow(missing_docs)]
     pub const SESSIONS_CLOSE: &str = "sessionsClose";
-    #[allow(missing_docs)]
     pub const PEERS_RESOLVE: &str = "peersResolve";
-    #[allow(missing_docs)]
     pub const PEERS_RESOLVE_MANY: &str = "peersResolveMany";
-    #[allow(missing_docs)]
     pub const ACCOUNTS_GET_LOG: &str = "accountsGetLog";
-    #[allow(missing_docs)]
     pub const SIGNATURES_VERIFY: &str = "signaturesVerify";
-    #[allow(missing_docs)]
     pub const ACCOUNTS_GET_STANDING: &str = "accountsGetStanding";
     /// The method `transparencyGetProof`.
     pub const TRANSPARENCY_GET_PROOF: &str = "transparencyGetProof";
     /// The method `transparencyGetConsistency`.
     pub const TRANSPARENCY_GET_CONSISTENCY: &str = "transparencyGetConsistency";
-    #[allow(missing_docs)]
     pub const BLOCKS_PUT: &str = "blocksPut";
-    #[allow(missing_docs)]
     pub const BLOCKS_LIST: &str = "blocksList";
-    #[allow(missing_docs)]
     pub const GRANTS_REVOKE: &str = "grantsRevoke";
-    #[allow(missing_docs)]
     pub const GRANTS_LIST: &str = "grantsList";
-    #[allow(missing_docs)]
     pub const RELATIONSHIPS_CHECK: &str = "relationshipsCheck";
-    #[allow(missing_docs)]
     pub const DOCUMENTS_GET_TERMS_OF_SERVICE: &str = "documentsGetTermsOfService";
-    #[allow(missing_docs)]
     pub const DOCUMENTS_GET_PRIVACY_POLICY: &str = "documentsGetPrivacyPolicy";
-    #[allow(missing_docs)]
     pub const DOCUMENTS_GET_COMMUNITY_GUIDELINES: &str = "documentsGetCommunityGuidelines";
-    #[allow(missing_docs)]
     pub const DOCUMENTS_ACCEPT_TERMS_OF_SERVICE: &str = "documentsAcceptTermsOfService";
-    #[allow(missing_docs)]
     pub const DOCUMENTS_ACCEPT_PRIVACY_POLICY: &str = "documentsAcceptPrivacyPolicy";
-    #[allow(missing_docs)]
     pub const DOCUMENTS_ACCEPT_COMMUNITY_GUIDELINES: &str = "documentsAcceptCommunityGuidelines";
-    #[allow(missing_docs)]
     pub const SETTINGS_ADD_INFORMATION_FIELD: &str = "settingsAddInformationField";
-    #[allow(missing_docs)]
     pub const SETTINGS_UPDATE_INFORMATION_FIELD: &str = "settingsUpdateInformationField";
-    #[allow(missing_docs)]
     pub const SETTINGS_UPDATE_INFORMATION_PRIVACY: &str = "settingsUpdateInformationPrivacy";
-    #[allow(missing_docs)]
     pub const SETTINGS_DELETE_INFORMATION_FIELD: &str = "settingsDeleteInformationField";
-    #[allow(missing_docs)]
     pub const SETTINGS_SET_PICTURE: &str = "settingsSetPicture";
-    #[allow(missing_docs)]
     pub const SETTINGS_DELETE_PICTURE: &str = "settingsDeletePicture";
-    #[allow(missing_docs)]
     pub const PICTURES_GET: &str = "picturesGet";
-    #[allow(missing_docs)]
     pub const SETTINGS_GET_INFORMATION_FIELD: &str = "settingsGetInformationField";
-    #[allow(missing_docs)]
     pub const SETTINGS_LIST_INFORMATION_FIELDS: &str = "settingsListInformationFields";
-    #[allow(missing_docs)]
     pub const SETTINGS_CHECK_INFORMATION_FIELD: &str = "settingsCheckInformationField";
-    #[allow(missing_docs)]
     pub const SETTINGS_SET_PASSWORD: &str = "settingsSetPassword";
-    #[allow(missing_docs)]
     pub const SETTINGS_UPDATE_PASSWORD: &str = "settingsUpdatePassword";
-    #[allow(missing_docs)]
     pub const SETTINGS_DELETE_PASSWORD: &str = "settingsDeletePassword";
-    #[allow(missing_docs)]
     pub const SETTINGS_SET_OTP: &str = "settingsSetOtp";
-    #[allow(missing_docs)]
     pub const SETTINGS_DELETE_OTP: &str = "settingsDeleteOtp";
-    #[allow(missing_docs)]
     pub const ACCOUNTS_APPEND_LOG: &str = "accountsAppendLog";
-    #[allow(missing_docs)]
     pub const ACCOUNTS_IMPORT_LOG: &str = "accountsImportLog";
-    #[allow(missing_docs)]
     pub const SETTINGS_GET_REACH: &str = "settingsGetReach";
-    #[allow(missing_docs)]
     pub const SETTINGS_SET_REACH: &str = "settingsSetReach";
-    #[allow(missing_docs)]
     pub const SETTINGS_LIST_SESSIONS: &str = "settingsListSessions";
-    #[allow(missing_docs)]
     pub const VERIFICATION_AUTHENTICATE_PASSWORD: &str = "verificationAuthenticatePassword";
-    #[allow(missing_docs)]
     pub const VERIFICATION_AUTHENTICATE_OTP: &str = "verificationAuthenticateOtp";
-    #[allow(missing_docs)]
     pub const VERIFICATION_SOLVE_PROOF_OF_WORK: &str = "verificationSolveProofOfWork";
-    #[allow(missing_docs)]
     pub const SYNC_PUT: &str = "syncPut";
-    #[allow(missing_docs)]
     pub const SYNC_GET: &str = "syncGet";
-    #[allow(missing_docs)]
     pub const SYNC_LIST: &str = "syncList";
-    #[allow(missing_docs)]
     pub const SYNC_GET_KEY_BOX: &str = "syncGetKeyBox";
-    #[allow(missing_docs)]
     pub const NOTIFICATIONS_MUTE: &str = "notificationsMute";
-    #[allow(missing_docs)]
     pub const NOTIFICATIONS_LIST_MUTED: &str = "notificationsListMuted";
-    #[allow(missing_docs)]
     pub const SPACES_CREATE: &str = "spacesCreate";
-    #[allow(missing_docs)]
     pub const SPACES_PUT_RECORDS: &str = "spacesPutRecords";
-    #[allow(missing_docs)]
     pub const SPACES_GET_RECORDS: &str = "spacesGetRecords";
-    #[allow(missing_docs)]
     pub const SPACES_REKEY: &str = "spacesRekey";
-    #[allow(missing_docs)]
     pub const SPACES_DELETE_RECORDS: &str = "spacesDeleteRecords";
-    #[allow(missing_docs)]
     pub const SPACES_SET_OWNER_KEY: &str = "spacesSetOwnerKey";
-    #[allow(missing_docs)]
     pub const SPACES_SET_POLICY: &str = "spacesSetPolicy";
-    #[allow(missing_docs)]
     pub const SPACES_GET_USAGE: &str = "spacesGetUsage";
-    #[allow(missing_docs)]
     pub const SPACES_DELETE: &str = "spacesDelete";
-    #[allow(missing_docs)]
     pub const ACCOUNTS_GET_USAGE: &str = "accountsGetUsage";
-    #[allow(missing_docs)]
     pub const ACCOUNTS_REQUEST_CLEANUP: &str = "accountsRequestCleanup";
-    #[allow(missing_docs)]
     pub const UPDATES_POLL: &str = "updatesPoll";
-    #[allow(missing_docs)]
     pub const UPDATES_SET: &str = "updatesSet";
-    #[allow(missing_docs)]
     pub const UPDATES_SUBSCRIBE: &str = "updatesSubscribe";
-    #[allow(missing_docs)]
     pub const UPDATES_UNSUBSCRIBE: &str = "updatesUnsubscribe";
-    #[allow(missing_docs)]
     pub const SETTINGS_ERASE_ACCOUNT: &str = "settingsEraseAccount";
-    #[allow(missing_docs)]
     pub const SETTINGS_CANCEL_ERASE: &str = "settingsCancelErase";
-    #[allow(missing_docs)]
     pub const SETTINGS_GET_ERASE: &str = "settingsGetErase";
-    #[allow(missing_docs)]
     pub const VERIFICATION_ANSWER_INVITATION: &str = "verificationAnswerInvitation";
-    #[allow(missing_docs)]
     pub const INVITATIONS_CREATE: &str = "invitationsCreate";
-    #[allow(missing_docs)]
     pub const INVITATIONS_LIST: &str = "invitationsList";
-    #[allow(missing_docs)]
     pub const INVITATIONS_DELETE: &str = "invitationsDelete";
-    #[allow(missing_docs)]
     pub const FILES_CREATE: &str = "filesCreate";
-    #[allow(missing_docs)]
     pub const FILES_REHOST: &str = "filesRehost";
-    #[allow(missing_docs)]
     pub const FILES_GET_UPLOAD: &str = "filesGetUpload";
-    #[allow(missing_docs)]
     pub const FILES_COMPLETE: &str = "filesComplete";
-    #[allow(missing_docs)]
     pub const FILES_OPEN: &str = "filesOpen";
     /// The method `filesGetInfo`.
     pub const FILES_GET_INFO: &str = "filesGetInfo";
-    #[allow(missing_docs)]
     pub const FILES_DELETE: &str = "filesDelete";
-    #[allow(missing_docs)]
     pub const FILES_LIST: &str = "filesList";
-    #[allow(missing_docs)]
     pub const FILES_GRANT: &str = "filesGrant";
-    #[allow(missing_docs)]
     pub const FILES_REVOKE: &str = "filesRevoke";
-    #[allow(missing_docs)]
     pub const FILES_LIST_GRANTS: &str = "filesListGrants";
-    #[allow(missing_docs)]
     pub const INBOX_SEND: &str = "inboxSend";
-    #[allow(missing_docs)]
     pub const INBOX_REQUEST: &str = "inboxRequest";
-    #[allow(missing_docs)]
     pub const INBOX_DELIVER: &str = "inboxDeliver";
-    #[allow(missing_docs)]
     pub const INBOX_LIST: &str = "inboxList";
-    #[allow(missing_docs)]
     pub const INBOX_GET: &str = "inboxGet";
-    #[allow(missing_docs)]
     pub const INBOX_DELETE: &str = "inboxDelete";
-    #[allow(missing_docs)]
     pub const INBOX_ACK: &str = "inboxAck";
-    #[allow(missing_docs)]
     pub const INBOX_LIST_DELIVERIES: &str = "inboxListDeliveries";
-    #[allow(missing_docs)]
     pub const INBOX_GET_SETTINGS: &str = "inboxGetSettings";
-    #[allow(missing_docs)]
     pub const INBOX_SET_SETTINGS: &str = "inboxSetSettings";
-    #[allow(missing_docs)]
     pub const BOARDS_RESOLVE: &str = "boardsResolve";
-    #[allow(missing_docs)]
     pub const BOARDS_GET_LOG: &str = "boardsGetLog";
-    #[allow(missing_docs)]
     pub const BOARDS_LIST_POSTS: &str = "boardsListPosts";
-    #[allow(missing_docs)]
     pub const BOARDS_LIST_COMMENTS: &str = "boardsListComments";
-    #[allow(missing_docs)]
     pub const BOARDS_GET_ITEMS: &str = "boardsGetItems";
-    #[allow(missing_docs)]
     pub const BOARDS_GET_MY_VOTES: &str = "boardsGetMyVotes";
-    #[allow(missing_docs)]
     pub const BOARDS_LIST_DIRECTORY: &str = "boardsListDirectory";
-    #[allow(missing_docs)]
     pub const BOARDS_LIST_CHANGES: &str = "boardsListChanges";
-    #[allow(missing_docs)]
     pub const BOARDS_CREATE: &str = "boardsCreate";
-    #[allow(missing_docs)]
     pub const BOARDS_APPEND: &str = "boardsAppend";
-    #[allow(missing_docs)]
     pub const BOARDS_SEND: &str = "boardsSend";
-    #[allow(missing_docs)]
     pub const BOARDS_VOTE: &str = "boardsVote";
-    #[allow(missing_docs)]
     pub const BOARDS_LIST_FILES: &str = "boardsListFiles";
-    #[allow(missing_docs)]
     pub const CHATS_CREATE: &str = "chatsCreate";
-    #[allow(missing_docs)]
     pub const CHATS_APPEND: &str = "chatsAppend";
-    #[allow(missing_docs)]
     pub const CHATS_JOIN: &str = "chatsJoin";
-    #[allow(missing_docs)]
     pub const CHATS_REQUEST_JOIN: &str = "chatsRequestJoin";
-    #[allow(missing_docs)]
     pub const CHATS_LIST_REQUESTS: &str = "chatsListRequests";
-    #[allow(missing_docs)]
     pub const CHATS_DELETE_REQUEST: &str = "chatsDeleteRequest";
-    #[allow(missing_docs)]
     pub const CHATS_LEAVE: &str = "chatsLeave";
-    #[allow(missing_docs)]
     pub const CHATS_SEND: &str = "chatsSend";
-    #[allow(missing_docs)]
     pub const CHATS_LIST_HISTORY: &str = "chatsListHistory";
-    #[allow(missing_docs)]
     pub const CHATS_GET_MESSAGES: &str = "chatsGetMessages";
-    #[allow(missing_docs)]
     pub const CHATS_LIST_CHANGES: &str = "chatsListChanges";
-    #[allow(missing_docs)]
     pub const CHATS_RESOLVE: &str = "chatsResolve";
-    #[allow(missing_docs)]
     pub const CHATS_GET_LOG: &str = "chatsGetLog";
-    #[allow(missing_docs)]
     pub const CHATS_LIST_DIRECTORY: &str = "chatsListDirectory";
-    #[allow(missing_docs)]
     pub const CHATS_LIST_MEMBERS: &str = "chatsListMembers";
-    #[allow(missing_docs)]
     pub const CHATS_LIST_FILES: &str = "chatsListFiles";
-    #[allow(missing_docs)]
     pub const CHATS_SIGNAL: &str = "chatsSignal";
-    #[allow(missing_docs)]
     pub const CHATS_OPEN_DIRECT: &str = "chatsOpenDirect";
-    #[allow(missing_docs)]
     pub const CHATS_CLOSE_DIRECT: &str = "chatsCloseDirect";
-    #[allow(missing_docs)]
     pub const CHATS_LIST_DIRECT: &str = "chatsListDirect";
-    #[allow(missing_docs)]
     pub const CHATS_SEND_DIRECT: &str = "chatsSendDirect";
-    #[allow(missing_docs)]
     pub const CHATS_DELIVER: &str = "chatsDeliver";
-    #[allow(missing_docs)]
     pub const CHATS_DELIVER_SIGNAL: &str = "chatsDeliverSignal";
-    #[allow(missing_docs)]
     pub const CHATS_ADMIT_DIRECT: &str = "chatsAdmitDirect";
-    #[allow(missing_docs)]
     pub const CHATS_ACK: &str = "chatsAck";
-    #[allow(missing_docs)]
     pub const PROXY_OPEN: &str = "proxyOpen";
-    #[allow(missing_docs)]
     pub const BOTS_CREATE: &str = "botsCreate";
-    #[allow(missing_docs)]
     pub const BOTS_LIST: &str = "botsList";
-    #[allow(missing_docs)]
     pub const BOTS_GET: &str = "botsGet";
-    #[allow(missing_docs)]
     pub const BOTS_UPDATE: &str = "botsUpdate";
-    #[allow(missing_docs)]
     pub const BOTS_SET_COMMANDS: &str = "botsSetCommands";
-    #[allow(missing_docs)]
     pub const BOTS_ISSUE_KEY: &str = "botsIssueKey";
-    #[allow(missing_docs)]
     pub const BOTS_REVOKE_KEY: &str = "botsRevokeKey";
-    #[allow(missing_docs)]
     pub const BOTS_DELETE: &str = "botsDelete";
-    #[allow(missing_docs)]
     pub const BOTS_PRESS: &str = "botsPress";
-    #[allow(missing_docs)]
+    pub const BOTS_SET_REQUIREMENTS: &str = "botsSetRequirements";
+    pub const BOTS_PUT_PICTURE: &str = "botsPutPicture";
     pub const SESSIONS_REFILL: &str = "sessionsRefill";
-    #[allow(missing_docs)]
     pub const SESSIONS_SET_PUSH: &str = "sessionsSetPush";
-    #[allow(missing_docs)]
     pub const REPORTS_CREATE: &str = "reportsCreate";
-    #[allow(missing_docs)]
     pub const MANAGEMENT_GET_SERVER: &str = "managementGetServer";
-    #[allow(missing_docs)]
     pub const MANAGEMENT_LIST_ACCOUNTS: &str = "managementListAccounts";
-    #[allow(missing_docs)]
     pub const MANAGEMENT_GET_ACCOUNT: &str = "managementGetAccount";
-    #[allow(missing_docs)]
     pub const MANAGEMENT_LIST_SESSIONS: &str = "managementListSessions";
-    #[allow(missing_docs)]
     pub const MANAGEMENT_CLOSE_SESSIONS: &str = "managementCloseSessions";
-    #[allow(missing_docs)]
     pub const MANAGEMENT_SET_ACCOUNT_STATUS: &str = "managementSetAccountStatus";
-    #[allow(missing_docs)]
     pub const MANAGEMENT_DELETE_ACCOUNT: &str = "managementDeleteAccount";
-    #[allow(missing_docs)]
     pub const MANAGEMENT_SET_VERIFIED: &str = "managementSetVerified";
-    #[allow(missing_docs)]
     pub const MANAGEMENT_DELETE_INFORMATION_FIELD: &str = "managementDeleteInformationField";
-    #[allow(missing_docs)]
     pub const MANAGEMENT_DELETE_PICTURE: &str = "managementDeletePicture";
-    #[allow(missing_docs)]
     pub const MANAGEMENT_TRANSFER_BOT: &str = "managementTransferBot";
-    #[allow(missing_docs)]
     pub const MANAGEMENT_LIST_SPACES: &str = "managementListSpaces";
-    #[allow(missing_docs)]
     pub const MANAGEMENT_WITHHOLD_SPACE: &str = "managementWithholdSpace";
-    #[allow(missing_docs)]
     pub const MANAGEMENT_WITHHOLD_ITEM: &str = "managementWithholdItem";
-    #[allow(missing_docs)]
     pub const MANAGEMENT_LIST_REPORTS: &str = "managementListReports";
-    #[allow(missing_docs)]
     pub const MANAGEMENT_GET_REPORTS: &str = "managementGetReports";
-    #[allow(missing_docs)]
     pub const MANAGEMENT_DELETE_REPORTS: &str = "managementDeleteReports";
-    #[allow(missing_docs)]
     pub const MANAGEMENT_LIST_LOG: &str = "managementListLog";
-    #[allow(missing_docs)]
     pub const MANAGEMENT_BLOCK: &str = "managementBlock";
-    #[allow(missing_docs)]
     pub const MANAGEMENT_UNBLOCK: &str = "managementUnblock";
-    #[allow(missing_docs)]
     pub const MANAGEMENT_LIST_BLOCKS: &str = "managementListBlocks";
-    #[allow(missing_docs)]
     pub const P2P_SIGNAL: &str = "p2pSignal";
-    #[allow(missing_docs)]
     pub const P2P_DELIVER_SIGNALS: &str = "p2pDeliverSignals";
-    #[allow(missing_docs)]
     pub const P2P_GET_CALL: &str = "p2pGetCall";
-    #[allow(missing_docs)]
     pub const P2P_GET_ICE_SERVERS: &str = "p2pGetIceServers";
     /// The method `spacesPutKeys`.
     pub const SPACES_PUT_KEYS: &str = "spacesPutKeys";
