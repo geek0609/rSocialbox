@@ -127,9 +127,12 @@ impl<'a> Boards<'a> {
             let changes: Vec<BoardChanges> = origin
                 .call(method::BOARDS_LIST_CHANGES, params! {"cursors" => cursors})
                 .await?;
-            cursors = Vec::new();
+            let asked = std::mem::take(&mut cursors);
             let mut timeline = self.state().timeline.lock().await;
             for change in changes {
+                if !asked.iter().any(|c| c.board == change.board) {
+                    continue;
+                }
                 let followed = timeline.entry(change.board.to_string()).or_default();
                 let before = std::mem::replace(&mut followed.cursor, change.cursor);
                 if change.more && change.cursor > before {
@@ -150,7 +153,8 @@ impl FollowedBoard {
         for settings in change.entries.iter().filter_map(|e| e.settings.as_ref()) {
             self.cleanup = settings.cleanup;
         }
-        for view in change.items {
+        let board = change.board;
+        for view in change.items.into_iter().filter(|v| v.item.board == board) {
             self.changed.insert(root_of(&view), now);
             let id = view.item.item_uuid;
             match self.views.iter_mut().find(|v| v.item.item_uuid == id) {
