@@ -9,7 +9,7 @@ build:
 	$(CARGO) build
 
 test:
-	$(CARGO) test --lib
+	$(CARGO) test
 
 # Runs the integration tests against the test servers (start them with docker-up first)
 integration:
