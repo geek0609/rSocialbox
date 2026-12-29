@@ -181,6 +181,7 @@ impl HttpTransport {
     pub fn with_factory(factory: Arc<dyn RequestFactory>, timeout: Duration) -> Result<Self> {
         let client = reqwest::Client::builder()
             .connect_timeout(timeout)
+            .redirect(reqwest::redirect::Policy::none())
             .build()
             .map_err(|e| Error::invalid(e.to_string()))?;
         Ok(Self {
@@ -623,4 +624,28 @@ pub(crate) fn require_success(response: HttpResponse, data_plane: bool) -> Resul
         data,
         authenticated: false,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    #[tokio::test]
+    async fn a_redirect_is_not_followed() {
+        let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let endpoint = format!("http://{}", server.local_addr().unwrap());
+        let client = HttpTransport::new(&endpoint, Duration::from_secs(5)).unwrap();
+        let asked = tokio::spawn(async move { client.info().await });
+        let (mut peer, _) = server.accept().await.unwrap();
+        let _ = peer.read(&mut [0; 1024]).await.unwrap();
+        let answer = format!(
+            "HTTP/1.1 302 Found\r\nLocation: {endpoint}/other\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        );
+        peer.write_all(answer.as_bytes()).await.unwrap();
+        drop(peer);
+        assert!(asked.await.unwrap().is_err());
+        let again = tokio::time::timeout(Duration::from_millis(100), server.accept()).await;
+        assert!(again.is_err(), "nothing is sent where the server points");
+    }
 }
