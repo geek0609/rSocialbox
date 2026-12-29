@@ -106,6 +106,8 @@ struct Follow {
     cursors: Vec<(String, Option<i64>)>,
     behind: BTreeSet<String>,
     subscribed: Option<u64>,
+    /// How often a new subscription was asked for: one that comes while another is under way is not covered by it.
+    additions: u64,
 }
 
 impl Follow {
@@ -125,6 +127,19 @@ impl Follow {
     fn set(&mut self, stream: &str, cursor: i64) {
         if let Some(entry) = self.cursors.iter_mut().find(|(s, _)| s == stream) {
             entry.1 = Some(cursor);
+        }
+    }
+
+    /// Subscribes every stream on the next round.
+    fn subscribe_again(&mut self) {
+        self.subscribed = None;
+        self.additions += 1;
+    }
+
+    /// Notes a subscription that was begun at `additions`, unless another was asked for since.
+    fn subscribed(&mut self, generation: u64, additions: u64) {
+        if self.additions == additions {
+            self.subscribed = Some(generation);
         }
     }
 
@@ -254,7 +269,7 @@ impl UpdateStream {
         if follow.cursor(stream).is_none() {
             follow.cursors.push((stream.into(), after));
             // on a streaming connection the new stream is subscribed on the next round
-            follow.subscribed = None;
+            follow.subscribe_again();
             self.shared.wake.notify_one();
         }
     }
@@ -270,7 +285,7 @@ impl UpdateStream {
 
     /// Subscribes every stream again, with new proofs.
     pub(crate) fn resubscribe(&self) {
-        self.shared.follow.locked().subscribed = None;
+        self.shared.follow.locked().subscribe_again();
         self.shared.wake.notify_one();
     }
 
@@ -325,6 +340,7 @@ async fn run(shared: Arc<Shared>) {
                 pruned = true;
             }
             let streaming = client.transport_type().is_streaming();
+            let additions = shared.follow.locked().additions;
             learn_positions(&shared).await?;
             let generation = client.connection_generation();
             if shared.follow.locked().subscribed != Some(generation) {
@@ -333,7 +349,7 @@ async fn run(shared: Arc<Shared>) {
                 for part in chunks(proved(&shared, list, method::UPDATES_SUBSCRIBE).await?) {
                     client.updates().subscribe(&part, None).await?;
                 }
-                shared.follow.locked().subscribed = Some(generation);
+                shared.follow.locked().subscribed(generation, additions);
             }
             let only = {
                 let mut f = shared.follow.locked();
@@ -557,5 +573,18 @@ mod tests {
         follow.prune(&[stream::ACCOUNT.into(), stream::ALERTS.into()]);
         let left: Vec<_> = follow.cursors.iter().map(|(s, _)| s.as_str()).collect();
         assert_eq!(left, [stream::ACCOUNT, stream::ALERTS, "#chat@coffee.com"]);
+    }
+
+    #[test]
+    fn a_stream_added_during_a_subscribe_is_subscribed_next() {
+        let mut follow = Follow::default();
+        let additions = follow.additions;
+        follow.subscribe_again();
+        follow.subscribed(1, additions);
+        assert_eq!(follow.subscribed, None);
+
+        let additions = follow.additions;
+        follow.subscribed(1, additions);
+        assert_eq!(follow.subscribed, Some(1));
     }
 }
