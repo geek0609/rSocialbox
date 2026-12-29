@@ -465,7 +465,10 @@ impl Runtime {
                     })
                     .await
             }
-            kind if let Some(updates) = &self.updates => {
+            kind if self.updates.is_some() => {
+                let Some(updates) = &self.updates else {
+                    return Ok(());
+                };
                 if !matches!(
                     kind.category(),
                     InboxCategory::Message
