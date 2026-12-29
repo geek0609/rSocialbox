@@ -5,7 +5,7 @@ use super::state::AccountState;
 use crate::crypto::{TypedKey, hash};
 use crate::encoding::Bytes;
 use crate::protocol::constant;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, de::Error};
 use serde_with::skip_serializing_none;
 
 /// Heads held closer together than this are one.
@@ -27,9 +27,18 @@ pub struct HeldHead {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AccountPins {
     /// The heads. The first is the newest one past the override window, if any is.
+    #[serde(deserialize_with = "some_heads")]
     pub heads: Vec<HeldHead>,
     /// The hash of the recovery key the newest head's log names, when the verifier replayed it.
     pub recovery_key: Option<Bytes>,
+}
+
+fn some_heads<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<HeldHead>, D::Error> {
+    let heads = Vec::deserialize(deserializer)?;
+    if heads.is_empty() {
+        return Err(D::Error::custom("pins hold a head"));
+    }
+    Ok(heads)
 }
 
 impl AccountPins {
@@ -137,5 +146,27 @@ impl AccountPins {
     #[must_use]
     pub fn hash_of(key: &TypedKey) -> Bytes {
         Bytes(hash(key.to_string().as_bytes()).to_vec())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::encoding::{Encoding, decode_typed, encode_typed};
+
+    #[test]
+    fn pins_without_a_head_do_not_decode() {
+        let head = AccountLogHead {
+            seq: 0,
+            hash: Bytes(vec![1; 32]),
+        };
+        let mut pins = AccountPins::of_head(&head, 1).unwrap();
+        let decode = |pins: &AccountPins| {
+            let encoded = encode_typed(Encoding::Msgpack, pins).unwrap();
+            decode_typed::<AccountPins>(Encoding::Msgpack, &encoded)
+        };
+        assert_eq!(decode(&pins).unwrap(), pins);
+        pins.heads.clear();
+        assert!(decode(&pins).is_err());
     }
 }
