@@ -452,10 +452,10 @@ impl StreamTransport {
         self.shared.send(frame::ENVELOPE, &envelope.to_bytes())
     }
 
-    /// Whether the connection is open.
+    /// Whether the connection is open and the server did not end it with an error.
     #[must_use]
     pub fn is_connected(&self) -> bool {
-        !self.shared.closed.load(Ordering::SeqCst)
+        !self.shared.closed.load(Ordering::SeqCst) && self.shared.fatal.locked().is_none()
     }
 
     /// Closes the connection.
