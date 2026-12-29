@@ -5,6 +5,7 @@
 
 mod accounts;
 mod calls;
+mod files;
 mod mail;
 mod servers;
 mod spaces;
