@@ -424,13 +424,16 @@ impl SocialboxClient {
     /// # Errors
     ///
     /// Fails when the session holds no secrets to chain from, no session is left, or the server refuses the entries.
-    pub async fn start_generation(
+    pub async fn start_generation<F>(
         &self,
         identity: Option<&IdentityFile>,
-        preceding: impl Fn(&AccountState) -> Vec<AccountLogEntry>,
+        preceding: impl Fn(AccountState) -> F,
         exclude: &[TypedKey],
         due: Option<fn(&AccountState) -> bool>,
-    ) -> Result<AccountLogHead> {
+    ) -> Result<AccountLogHead>
+    where
+        F: Future<Output = Result<Vec<AccountLogEntry>>>,
+    {
         let (secrets, chain_from) = match self.require_key_ring().await {
             Ok(ring) => (ring.secrets().to_vec(), 0),
             Err(e @ Error::Cryptography(_)) => {
@@ -476,7 +479,7 @@ impl SocialboxClient {
             let draft = key_sync::draft_generation_with(
                 &address,
                 &state,
-                preceding(&state),
+                preceding(state.clone()).await?,
                 exclude,
                 secrets.last().map(Vec::as_slice),
                 &options,
@@ -653,7 +656,7 @@ impl SocialboxClient {
     ) -> Result<()> {
         self.start_generation(
             Some(next),
-            |state| vec![current.rotate_account_key(state, next)],
+            |state| async move { Ok(vec![current.rotate_account_key(&state, next)]) },
             &[],
             None,
         )
@@ -669,7 +672,7 @@ impl SocialboxClient {
     /// Fails as [`Self::start_generation`] does.
     pub async fn rotate_root_secret(&self, exclude: &[TypedKey]) -> Result<AccountLogHead> {
         let identity = self.inner.identity.reading().clone();
-        self.start_generation(identity.as_ref(), |_| vec![], exclude, None)
+        self.start_generation(identity.as_ref(), |_| async { Ok(vec![]) }, exclude, None)
             .await
     }
 
@@ -760,19 +763,19 @@ impl SocialboxClient {
         } else {
             None
         };
-        let blocks = self.contacts().verified_head(true).await?;
-        let revocations = self.contacts().verified_head(false).await?;
+        let taken = &taken;
         let head = self
             .start_generation(
                 Some(identity),
-                |state| {
-                    vec![identity.revoke_session(
-                        state,
+                // read again on every attempt, since what the session signed after these heads stops counting
+                |state| async move {
+                    Ok(vec![identity.revoke_session(
+                        &state,
                         session,
-                        blocks.clone(),
-                        revocations.clone(),
+                        self.contacts().verified_head(true).await?,
+                        self.contacts().verified_head(false).await?,
                         taken.clone(),
-                    )]
+                    )])
                 },
                 &[],
                 None,
@@ -799,9 +802,11 @@ impl SocialboxClient {
         }
         self.start_generation(
             Some(identity),
-            |state| match state.session(session) {
-                None => vec![identity.add_session(state, session, kex)],
-                Some(_) => vec![],
+            |state| async move {
+                Ok(match state.session(session) {
+                    None => vec![identity.add_session(&state, session, kex)],
+                    Some(_) => vec![],
+                })
             },
             &[],
             None,
@@ -904,7 +909,7 @@ impl SocialboxClient {
             };
             if !address.is_bot() && old(&state) {
                 let identity = self.inner.identity.reading().clone();
-                self.start_generation(identity.as_ref(), |_| vec![], &[], Some(old))
+                self.start_generation(identity.as_ref(), |_| async { Ok(vec![]) }, &[], Some(old))
                     .await?;
             }
             return Ok(vec![]);
