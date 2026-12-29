@@ -19,6 +19,7 @@ pub mod files;
 mod locks;
 pub mod objects;
 pub mod protocol;
+pub mod session;
 pub mod verify;
 
 /// A boxed, sendable future (used by the handler traits).
