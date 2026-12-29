@@ -8,7 +8,7 @@ use crate::crypto::random_bytes;
 use crate::error::{Error, Result};
 use crate::files::{ARCHIVE_EXTENSION, FileKey};
 use std::collections::{HashMap, HashSet};
-use std::fs::{File, OpenOptions};
+use std::fs::{File, OpenOptions, TryLockError};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -67,8 +67,11 @@ impl ArchiveSet {
             .truncate(false)
             .write(true)
             .open(&lock_path)?;
-        lock.try_lock().map_err(|_| {
-            Error::invalid(format!("The archive {name} is open for writing elsewhere"))
+        lock.try_lock().map_err(|e| match e {
+            TryLockError::WouldBlock => {
+                Error::invalid(format!("The archive {name} is open for writing elsewhere"))
+            }
+            TryLockError::Error(e) => e.into(),
         })?;
         let mut parts = open_parts(directory, name, &keys, true, options.checkpoint_every)?;
         if parts.is_empty() {
