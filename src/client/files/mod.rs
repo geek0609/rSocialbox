@@ -73,6 +73,14 @@ fn entry_name(reference: &FileReference) -> String {
 }
 
 fn require_shape(reference: &FileReference, file: &FileInfo) -> Result<i64> {
+    // a reference is its sender's word
+    if !fc::is_allowed_chunk_size(reference.chunk_size)
+        || !fc::index_fits(reference.size, reference.chunk_size)
+    {
+        return Err(Error::invalid(
+            "the reference names a size or chunk size no file has",
+        ));
+    }
     let count = fc::chunk_count(reference.size, reference.chunk_size);
     if reference.file_uuid != file.file_uuid
         || file.chunk_size != reference.chunk_size
@@ -354,6 +362,48 @@ async fn blocking<T: Send + 'static>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::objects::FileStatus;
+
+    #[test]
+    fn references_of_impossible_files_are_refused() {
+        let chunk_size = fc::CHUNK_SIZES[0];
+        let shape = |size: i64, chunk_size: i64| {
+            let reference = FileReference {
+                location: "alice@coffee.com".into(),
+                file_uuid: Uuid::nil(),
+                key: Bytes(vec![1; 32]),
+                name: "file".into(),
+                content_type: "text/plain".into(),
+                size,
+                chunk_size,
+                hash: Bytes(vec![2; 32]),
+            };
+            let file = FileInfo {
+                file_uuid: Uuid::nil(),
+                owner: PeerAddress::parse("alice@coffee.com").unwrap(),
+                container: None,
+                chunk_size,
+                chunk_count: 1,
+                final_size: fc::final_chunk_sealed_size(10, fc::CHUNK_SIZES[0]),
+                sealed_size: 0,
+                status: FileStatus::Complete,
+                created: 0,
+                completed: 0,
+                items: None,
+            };
+            require_shape(&reference, &file)
+        };
+        assert_eq!(shape(10, chunk_size).unwrap(), 1);
+        for (size, chunk_size) in [
+            (10, 0),
+            (10, -1),
+            (10, 1000),
+            (-1, chunk_size),
+            (i64::MAX, chunk_size),
+        ] {
+            assert!(shape(size, chunk_size).is_err(), "{size} in {chunk_size}");
+        }
+    }
 
     #[test]
     fn folder_tree_refuses_cycles_and_depth() {

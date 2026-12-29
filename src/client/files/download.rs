@@ -150,7 +150,7 @@ impl<'a> Files<'a> {
         reference: &FileReference,
         proof: Option<&[u8]>,
     ) -> Result<Vec<u8>> {
-        if reference.size > MAX_IN_MEMORY {
+        if !(0..=MAX_IN_MEMORY).contains(&reference.size) {
             return Err(Error::invalid(
                 "files larger than 64 MiB are downloaded to a path",
             ));
