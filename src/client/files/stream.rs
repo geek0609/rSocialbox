@@ -3,7 +3,7 @@
 //! in turn (its index and its pictures, or sound and pictures stored apart), so several places are kept at once.
 
 use super::download::fetch_chunk;
-use super::{DataTransferClient, Files, Ticket, require_shape};
+use super::{ContainerProver, DataTransferClient, Files, Ticket, require_shape};
 use crate::SocialboxClient;
 use crate::crypto::files as fc;
 use crate::error::Result;
@@ -41,22 +41,24 @@ impl Files<'_> {
         host.files().stream_here(reference, None).await
     }
 
-    /// Streams a file held by this client's server, with a container proof.
+    /// Streams a file held by this client's server, with proofs of its container.
     ///
     /// # Errors
     ///
-    /// Fails when the proof is refused, or as [`Self::stream`] does.
+    /// Fails when a proof is refused, or as [`Self::stream`] does.
     pub async fn stream_here(
         &self,
         reference: &FileReference,
-        proof: Option<&[u8]>,
+        prover: Option<ContainerProver>,
     ) -> Result<FileStream> {
-        let download = self.open(&reference.file_uuid, proof).await?;
+        let download = self
+            .open_with(&reference.file_uuid, prover.as_ref())
+            .await?;
         let count = require_shape(reference, &download.file)?;
         let source = ChunkSource {
             client: self.client.clone(),
             reference: reference.clone(),
-            proof: proof.map(<[u8]>::to_vec),
+            prover,
             final_size: download.file.final_size,
             data: self.data()?,
             transfer: tokio::sync::Mutex::new(download.transfer),
@@ -87,7 +89,7 @@ type Fetch = Arc<dyn Fn(i64) -> crate::BoxFuture<'static, Result<Vec<u8>>> + Sen
 struct ChunkSource {
     client: SocialboxClient,
     reference: FileReference,
-    proof: Option<Vec<u8>>,
+    prover: Option<ContainerProver>,
     final_size: i64,
     data: DataTransferClient,
     transfer: tokio::sync::Mutex<Transfer>,
@@ -113,14 +115,11 @@ impl ChunkSource {
 
     async fn fetch_once(&self, index: i64, last: Option<&[u8]>) -> Result<Vec<u8>> {
         let files = self.client.files();
-        let (file_uuid, proof) = (self.reference.file_uuid, self.proof.clone());
+        let (file_uuid, prover) = (self.reference.file_uuid, self.prover.as_ref());
         let ticket = Ticket {
             current: tokio::sync::Mutex::new(self.transfer.lock().await.clone()),
             renew: Box::new(move || {
-                let proof = proof.clone();
-                Box::pin(
-                    async move { Ok(files.open(&file_uuid, proof.as_deref()).await?.transfer) },
-                )
+                Box::pin(async move { Ok(files.open_with(&file_uuid, prover).await?.transfer) })
             }),
         };
         let chunk = fetch_chunk(

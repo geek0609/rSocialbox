@@ -1,7 +1,8 @@
 //! Downloading files and answering requests for them.
 
 use super::{
-    DataTransferClient, Files, MAX_IN_MEMORY, Ticket, blocking, require_shape, run_parallel,
+    ContainerProver, DataTransferClient, Files, MAX_IN_MEMORY, Ticket, blocking, require_shape,
+    run_parallel,
 };
 use crate::client::inbox::MailDraft;
 use crate::crypto::files as fc;
@@ -81,16 +82,16 @@ impl<'a> Files<'a> {
         Ok(())
     }
 
-    /// Downloads a file held by this client's server, with a container proof.
+    /// Downloads a file held by this client's server, with proofs of its container.
     ///
     /// # Errors
     ///
-    /// Fails when the proof is refused, a chunk does not open or check, or the target cannot be written.
+    /// Fails when a proof is refused, a chunk does not open or check, or the target cannot be written.
     pub async fn download_here(
         &self,
         reference: &FileReference,
         target: &Path,
-        proof: Option<&[u8]>,
+        prover: Option<&ContainerProver>,
     ) -> Result<()> {
         let file_name = target
             .file_name()
@@ -108,7 +109,7 @@ impl<'a> Files<'a> {
                     .into_std()
                     .await,
             );
-            self.fetch_all(reference, proof, |index, plaintext| {
+            self.fetch_all(reference, prover, |index, plaintext| {
                 // each chunk writes at its own offset, so parallel chunks never wait on a shared cursor
                 let (file, offset) = (file.clone(), (index * reference.chunk_size) as u64);
                 blocking(move || Ok(write_at(&file, &plaintext, offset)?))
@@ -140,7 +141,7 @@ impl<'a> Files<'a> {
         host.files().download_bytes_here(reference, None).await
     }
 
-    /// Downloads a file of at most 64 MiB held by this client's server, with a container proof.
+    /// Downloads a file of at most 64 MiB held by this client's server, with proofs of its container.
     ///
     /// # Errors
     ///
@@ -148,7 +149,7 @@ impl<'a> Files<'a> {
     pub async fn download_bytes_here(
         &self,
         reference: &FileReference,
-        proof: Option<&[u8]>,
+        prover: Option<&ContainerProver>,
     ) -> Result<Vec<u8>> {
         if !(0..=MAX_IN_MEMORY).contains(&reference.size) {
             return Err(Error::invalid(
@@ -156,7 +157,7 @@ impl<'a> Files<'a> {
             ));
         }
         let buffer = Mutex::new(vec![0u8; reference.size as usize]);
-        self.fetch_all(reference, proof, |index, plaintext| {
+        self.fetch_all(reference, prover, |index, plaintext| {
             let start = (index * reference.chunk_size) as usize;
             buffer.locked()[start..start + plaintext.len()].copy_from_slice(&plaintext);
             std::future::ready(Ok(()))
@@ -196,17 +197,17 @@ impl<'a> Files<'a> {
     async fn fetch_all<F: Future<Output = Result<()>>>(
         &self,
         reference: &FileReference,
-        proof: Option<&[u8]>,
+        prover: Option<&ContainerProver>,
         write: impl Fn(i64, Vec<u8>) -> F,
     ) -> Result<()> {
-        let download = self.open(&reference.file_uuid, proof).await?;
+        let download = self.open_with(&reference.file_uuid, prover).await?;
         let count = require_shape(reference, &download.file)?;
         let data = self.data()?;
         let file_uuid = reference.file_uuid;
         let ticket = Ticket {
             current: tokio::sync::Mutex::new(download.transfer.clone()),
             renew: Box::new(move || {
-                Box::pin(async move { Ok(self.open(&file_uuid, proof).await?.transfer) })
+                Box::pin(async move { Ok(self.open_with(&file_uuid, prover).await?.transfer) })
             }),
         };
         let final_size = download.file.final_size;

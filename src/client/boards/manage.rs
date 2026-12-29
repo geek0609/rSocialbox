@@ -331,12 +331,12 @@ impl<'a> Boards<'a> {
             return self.client.files().save_copy(reference, folder_uuid).await;
         }
         let session = self.private_session(board).await?;
-        let proof = session.container_proof(method::FILES_OPEN).await?;
+        let prover = session.container_prover(method::FILES_OPEN);
         let data = session
             .client()
             .await?
             .files()
-            .download_bytes_here(reference, Some(&proof))
+            .download_bytes_here(reference, Some(&prover))
             .await?;
         self.client
             .files()

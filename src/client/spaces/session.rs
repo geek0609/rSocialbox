@@ -4,6 +4,7 @@
 //! origin never learns who reads).
 
 use crate::client::SocialboxClient;
+use crate::client::files::ContainerProver;
 use crate::crypto::spaces as space_crypto;
 use crate::crypto::{SealedKey, TypedKey};
 use crate::encoding::{Bytes, Encoding, decode_typed, encode_typed};
@@ -286,6 +287,16 @@ impl<R: SpaceRecord> PrivateSpaceSession<R> {
             )
             .await?;
         encode_typed(Encoding::Msgpack, &proof)
+    }
+
+    /// Makes an encoded member proof for the space's file container whenever a file call needs one.
+    #[must_use]
+    pub fn container_prover(self: &Arc<Self>, method: &'static str) -> ContainerProver {
+        let session = self.clone();
+        Arc::new(move || {
+            let session = session.clone();
+            Box::pin(async move { session.container_proof(method).await })
+        })
     }
 
     /// Creates the space at its origin.

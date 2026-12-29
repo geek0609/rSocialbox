@@ -68,6 +68,11 @@ pub struct Files<'a> {
     pub(crate) client: &'a SocialboxClient,
 }
 
+/// Makes a proof for a private space's file container, a new one for every ticket, since a proof is good for its moment
+/// only ([`PrivateSpaceSession::container_prover`](crate::client::PrivateSpaceSession::container_prover)).
+pub type ContainerProver =
+    std::sync::Arc<dyn Fn() -> crate::BoxFuture<'static, Result<Vec<u8>>> + Send + Sync>;
+
 fn entry_name(reference: &FileReference) -> String {
     format!("{}/{}", reference.host(), reference.file_uuid)
 }
@@ -243,6 +248,19 @@ impl<'a> Files<'a> {
                 params! {"file_uuid" => file_uuid, "container_proof" => proof},
             )
             .await
+    }
+
+    /// Opens a file, with a new proof of its container where it needs one.
+    async fn open_with(
+        &self,
+        file_uuid: &Uuid,
+        prover: Option<&ContainerProver>,
+    ) -> Result<FileDownload> {
+        let proof = match prover {
+            Some(prover) => Some(prover().await?),
+            None => None,
+        };
+        self.open(file_uuid, proof.as_deref()).await
     }
 
     /// `filesDelete`: returns the files deleted.

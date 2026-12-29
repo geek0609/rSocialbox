@@ -87,12 +87,12 @@ impl<'a> Boards<'a> {
         target: &Path,
     ) -> Result<()> {
         let session = self.private_session(board).await?;
-        let proof = session.container_proof(method::FILES_OPEN).await?;
+        let prover = session.container_prover(method::FILES_OPEN);
         session
             .client()
             .await?
             .files()
-            .download_here(reference, target, Some(&proof))
+            .download_here(reference, target, Some(&prover))
             .await
     }
 
@@ -112,12 +112,12 @@ impl<'a> Boards<'a> {
             return self.client.files().stream(reference).await;
         }
         let session = self.private_session(board).await?;
-        let proof = session.container_proof(method::FILES_OPEN).await?;
+        let prover = session.container_prover(method::FILES_OPEN);
         session
             .client()
             .await?
             .files()
-            .stream_here(reference, Some(&proof))
+            .stream_here(reference, Some(prover))
             .await
     }
 

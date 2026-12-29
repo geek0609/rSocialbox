@@ -51,8 +51,8 @@ pub use chats::{
 };
 pub use contacts::{ContactGroup, Contacts, PeerCache, PeerCacheEntry};
 pub use files::{
-    ChunkStore, DataTransferClient, FileStream, Files, Folder, FolderTree, Reconciliation,
-    TransferProgress,
+    ChunkStore, ContainerProver, DataTransferClient, FileStream, Files, Folder, FolderTree,
+    Reconciliation, TransferProgress,
 };
 pub use host::Host;
 pub use inbox::Inbox;

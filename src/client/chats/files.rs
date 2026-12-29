@@ -251,12 +251,12 @@ impl<'a> Chats<'a> {
             return self.client.files().stream(reference).await;
         };
         let session = self.private_session(chat).await?;
-        let proof = session.container_proof(method::FILES_OPEN).await?;
+        let prover = session.container_prover(method::FILES_OPEN);
         session
             .client()
             .await?
             .files()
-            .stream_here(reference, Some(&proof))
+            .stream_here(reference, Some(prover))
             .await
     }
 
@@ -274,12 +274,12 @@ impl<'a> Chats<'a> {
             None => self.client.files().download_bytes(reference).await,
             Some(chat) => {
                 let session = self.private_session(chat).await?;
-                let proof = session.container_proof(method::FILES_OPEN).await?;
+                let prover = session.container_prover(method::FILES_OPEN);
                 session
                     .client()
                     .await?
                     .files()
-                    .download_bytes_here(reference, Some(&proof))
+                    .download_bytes_here(reference, Some(&prover))
                     .await
             }
         }
