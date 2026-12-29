@@ -589,10 +589,9 @@ impl ArchiveFile {
             return Ok(());
         }
         self.remove_footer()?;
-        let records = std::mem::take(&mut self.pending);
         let plain = encode(
             Encoding::Msgpack,
-            &Value::Array(records.iter().map(ArchiveRecord::encode).collect()),
+            &Value::Array(self.pending.iter().map(ArchiveRecord::encode).collect()),
         )?;
         let packed = if self.compress {
             deflate(&plain)?
@@ -616,6 +615,8 @@ impl ArchiveFile {
             offset,
             length: payload.len() as u64,
         };
+        // only once written, so a full disk loses nothing
+        let records = std::mem::take(&mut self.pending);
         let block = self.add_block(Block::of(&frame, &records));
         self.remember(offset, Arc::new(records));
         self.since_checkpoint.push(block);
