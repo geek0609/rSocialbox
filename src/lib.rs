@@ -15,6 +15,7 @@
 //! - [`client`]: the client and its function sets ([`SocialboxClient::inbox`], [`SocialboxClient::chats`], …), the
 //!   outbox, the local history and bots.
 //! - [`server`]: the server side of the handshake, sessions and method dispatch, without I/O or policy.
+//! - [`engine`]: front that owns clients and keeps them in one data directory.
 //!
 //! # A client
 //!
@@ -58,6 +59,7 @@
 pub mod client;
 pub mod crypto;
 pub mod encoding;
+pub mod engine;
 pub mod error;
 pub mod files;
 mod locks;
