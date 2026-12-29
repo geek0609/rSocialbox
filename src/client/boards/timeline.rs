@@ -74,13 +74,10 @@ impl<'a> Boards<'a> {
             self.refresh(boards).await?;
         }
         for s in private {
-            match self.read_private(&s.board).await {
-                Ok(view) => {
-                    let mut timeline = self.state().timeline.lock().await;
-                    timeline.entry(s.board.to_string()).or_default().views = view.items;
-                }
-                Err(e) if e.is_transport_failure() => return Err(e),
-                Err(_) => {}
+            // a board that cannot be read right now is not brought up to date
+            if let Ok(view) = self.read_private(&s.board).await {
+                let mut timeline = self.state().timeline.lock().await;
+                timeline.entry(s.board.to_string()).or_default().views = view.items;
             }
         }
         let views: Vec<BoardItemView> = {
