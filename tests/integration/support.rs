@@ -144,6 +144,19 @@ pub(crate) async fn register_with(
     (identity, client)
 }
 
+/// Another device of an account.
+pub(crate) async fn sign_in(
+    resolver: &Arc<ServerResolver>,
+    identity: &IdentityFile,
+) -> SocialboxClient {
+    SocialboxClient::builder()
+        .identity(identity.clone())
+        .resolver(resolver.clone())
+        .connect()
+        .await
+        .expect("signs in")
+}
+
 /// What answers the challenges of a server that takes invitations only.
 pub(crate) async fn admission(resolver: &Arc<ServerResolver>, domain: &str) -> Arc<Answers> {
     Arc::new(Answers {
