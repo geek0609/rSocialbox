@@ -25,7 +25,7 @@ use crate::objects::{
 };
 use crate::protocol::{method, now_ms};
 use crate::{SocialboxClient, params};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
 use uuid::Uuid;
@@ -72,6 +72,15 @@ pub struct Files<'a> {
 /// only ([`PrivateSpaceSession::container_prover`](crate::client::PrivateSpaceSession::container_prover)).
 pub type ContainerProver =
     std::sync::Arc<dyn Fn() -> crate::BoxFuture<'static, Result<Vec<u8>>> + Send + Sync>;
+
+/// A temporary file or directory, removed when dropped, so also when a transfer is cancelled.
+pub(super) struct Scratch(pub(super) PathBuf);
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0).or_else(|_| std::fs::remove_dir_all(&self.0));
+    }
+}
 
 fn entry_name(reference: &FileReference) -> String {
     format!("{}/{}", reference.host(), reference.file_uuid)

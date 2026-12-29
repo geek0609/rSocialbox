@@ -1,8 +1,8 @@
 //! Downloading files and answering requests for them.
 
 use super::{
-    ContainerProver, DataTransferClient, Files, MAX_IN_MEMORY, Ticket, blocking, require_shape,
-    run_parallel,
+    ContainerProver, DataTransferClient, Files, MAX_IN_MEMORY, Scratch, Ticket, blocking,
+    require_shape, run_parallel,
 };
 use crate::SocialboxClient;
 use crate::client::inbox::MailDraft;
@@ -10,7 +10,7 @@ use crate::crypto::files as fc;
 use crate::error::{Error, Result, StandardError};
 use crate::locks::Lock;
 use crate::objects::{Address, FileEntry, FileReference, InboxMessageType};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Mutex;
 use uuid::Uuid;
 
@@ -98,34 +98,28 @@ impl<'a> Files<'a> {
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
-        let temporary: PathBuf =
-            target.with_file_name(format!("{file_name}.part-{}", crate::crypto::uuid_v7()));
-        let result = async {
-            let file = std::sync::Arc::new(
-                tokio::fs::OpenOptions::new()
-                    .create_new(true)
-                    .write(true)
-                    .open(&temporary)
-                    .await?
-                    .into_std()
-                    .await,
-            );
-            self.fetch_all(reference, prover, |index, plaintext| {
-                // each chunk writes at its own offset, so parallel chunks never wait on a shared cursor
-                let (file, offset) = (file.clone(), (index * reference.chunk_size) as u64);
-                blocking(move || Ok(write_at(&file, &plaintext, offset)?))
-            })
-            .await?;
-            let file = std::sync::Arc::try_unwrap(file)
-                .map_err(|_| Error::invalid("a chunk write outlived its download"))?;
-            blocking(move || Ok(file.sync_all()?)).await
-        }
-        .await;
-        if let Err(e) = result {
-            let _ = tokio::fs::remove_file(&temporary).await;
-            return Err(e);
-        }
-        tokio::fs::rename(&temporary, target).await?;
+        let temporary = Scratch(
+            target.with_file_name(format!("{file_name}.part-{}", crate::crypto::uuid_v7())),
+        );
+        let file = std::sync::Arc::new(
+            tokio::fs::OpenOptions::new()
+                .create_new(true)
+                .write(true)
+                .open(&temporary.0)
+                .await?
+                .into_std()
+                .await,
+        );
+        self.fetch_all(reference, prover, |index, plaintext| {
+            // each chunk writes at its own offset, so parallel chunks never wait on a shared cursor
+            let (file, offset) = (file.clone(), (index * reference.chunk_size) as u64);
+            blocking(move || Ok(write_at(&file, &plaintext, offset)?))
+        })
+        .await?;
+        let file = std::sync::Arc::try_unwrap(file)
+            .map_err(|_| Error::invalid("a chunk write outlived its download"))?;
+        blocking(move || Ok(file.sync_all()?)).await?;
+        tokio::fs::rename(&temporary.0, target).await?;
         Ok(())
     }
 
@@ -189,24 +183,20 @@ impl<'a> Files<'a> {
         reference: &FileReference,
         folder_uuid: Option<Uuid>,
     ) -> Result<FileEntry> {
-        let directory =
-            std::env::temp_dir().join(format!("socialbox-copy-{}", crate::crypto::uuid_v7()));
-        tokio::fs::create_dir_all(&directory).await?;
-        let copy = directory.join("file");
-        let result = async {
-            match &origin {
-                Some((origin, prover)) => {
-                    let files = origin.files();
-                    files.download_here(reference, &copy, Some(prover)).await?;
-                }
-                None => self.download(reference, &copy).await?,
+        let directory = Scratch(
+            std::env::temp_dir().join(format!("socialbox-copy-{}", crate::crypto::uuid_v7())),
+        );
+        tokio::fs::create_dir_all(&directory.0).await?;
+        let copy = directory.0.join("file");
+        match &origin {
+            Some((origin, prover)) => {
+                let files = origin.files();
+                files.download_here(reference, &copy, Some(prover)).await?;
             }
-            self.upload(&copy, &reference.name, &reference.content_type, folder_uuid)
-                .await
+            None => self.download(reference, &copy).await?,
         }
-        .await;
-        let _ = tokio::fs::remove_dir_all(&directory).await;
-        result
+        self.upload(&copy, &reference.name, &reference.content_type, folder_uuid)
+            .await
     }
 
     /// Fetches every chunk, verified, and hands each to `write` with its index: the last chunk first, whose index

@@ -1,6 +1,7 @@
 //! Saving mail, posts and chat messages as portable files that any client checks without a server.
 
 use crate::client::SocialboxClient;
+use crate::client::files::Scratch;
 use crate::client::inbox::MailboxEntry;
 use crate::encoding::{Bytes, Encoding, encode_typed};
 use crate::error::{Error, Result, StandardError};
@@ -333,20 +334,15 @@ impl Archive<'_> {
         board: &SpaceAddress,
         reference: &FileReference,
     ) -> Result<Vec<u8>> {
-        let temporary = std::env::temp_dir().join(format!(
+        let temporary = Scratch(std::env::temp_dir().join(format!(
             "socialbox-{}.part",
             hex::encode(crate::crypto::random_bytes(8))
-        ));
-        let result = async {
-            self.client
-                .boards()
-                .download_private_media(board, reference, &temporary)
-                .await?;
-            Ok(std::fs::read(&temporary)?)
-        }
-        .await;
-        let _ = std::fs::remove_file(&temporary);
-        result
+        )));
+        self.client
+            .boards()
+            .download_private_media(board, reference, &temporary.0)
+            .await?;
+        Ok(std::fs::read(&temporary.0)?)
     }
 }
 

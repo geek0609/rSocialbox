@@ -1,6 +1,6 @@
 //! A keeper: a device that holds a copy of every file of the drive, so that a moved account's files are hosted again.
 
-use super::{ENTRIES, Files, blocking, require_source};
+use super::{ENTRIES, Files, Scratch, blocking, require_source};
 use crate::BoxFuture;
 use crate::client::inbox::MailboxEntry;
 use crate::error::{Error, Result, StandardError};
@@ -170,21 +170,18 @@ impl Files<'_> {
     }
 
     async fn make_copy(&self, reference: &FileReference, copy: &Path) -> Result<()> {
-        let plain = copy.with_extension("part");
-        let made = async {
-            let host = self.current_host(reference).await?;
-            let host = self.client.for_domain(&host).await?;
-            host.files().download_here(reference, &plain, None).await?;
-            let (plain, copy, key) = (plain.clone(), copy.to_owned(), copy_key(reference));
-            blocking(move || {
-                let blob = BlobSource::of_path(COPY_BLOB, None, &plain)?;
-                write_blob_file(&copy, COPY_MIME, blob, &[key])
-            })
-            .await
-        }
-        .await;
-        let _ = tokio::fs::remove_file(&plain).await;
-        made
+        let plain = Scratch(copy.with_extension("part"));
+        let host = self.current_host(reference).await?;
+        let host = self.client.for_domain(&host).await?;
+        host.files()
+            .download_here(reference, &plain.0, None)
+            .await?;
+        let (copy, key) = (copy.to_owned(), copy_key(reference));
+        blocking(move || {
+            let blob = BlobSource::of_path(COPY_BLOB, None, &plain.0)?;
+            write_blob_file(&copy, COPY_MIME, blob, &[key])
+        })
+        .await
     }
 
     /// Writes this device's copy of a file to a path; `false` when it holds none that is whole.
@@ -264,24 +261,18 @@ impl Files<'_> {
         {
             return Ok(None);
         }
-        let directory =
-            std::env::temp_dir().join(format!("socialbox-keeper-{}", crate::crypto::uuid_v7()));
-        tokio::fs::create_dir_all(&directory).await?;
-        let plain = directory.join("file");
-        let rehosted = async {
-            if !self.restore_copy(&file.reference, &plain).await? {
-                return Ok(false);
-            }
-            match self.rehost(&file.reference, &plain).await {
-                // another device was faster
-                Err(e) if !e.is(StandardError::Conflict) => Err(e),
-                _ => Ok(true),
-            }
-        }
-        .await;
-        let _ = tokio::fs::remove_dir_all(&directory).await;
-        if !rehosted? {
+        let directory = Scratch(
+            std::env::temp_dir().join(format!("socialbox-keeper-{}", crate::crypto::uuid_v7())),
+        );
+        tokio::fs::create_dir_all(&directory.0).await?;
+        let plain = directory.0.join("file");
+        if !self.restore_copy(&file.reference, &plain).await? {
             return Ok(None);
+        }
+        match self.rehost(&file.reference, &plain).await {
+            // another device was faster
+            Err(e) if !e.is(StandardError::Conflict) => return Err(e),
+            _ => {}
         }
         if !mine {
             self.grant(&file_uuid, &[requester]).await?;
