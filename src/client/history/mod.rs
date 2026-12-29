@@ -93,6 +93,8 @@ pub struct HistoryStream {
     history: Option<LocalHistory>,
     /// An update taken from the stream that is not kept yet, when `next` was cancelled.
     pending: Option<StreamUpdate>,
+    /// The streams a page could not be kept of. What follows it is not kept either, so nothing is left out unseen.
+    behind: HashSet<String>,
 }
 
 impl From<UpdateStream> for HistoryStream {
@@ -101,6 +103,7 @@ impl From<UpdateStream> for HistoryStream {
             stream,
             history: None,
             pending: None,
+            behind: HashSet::new(),
         }
     }
 }
@@ -112,17 +115,24 @@ impl HistoryStream {
             self.pending = Some(self.stream.next().await?);
         }
         if let (Some(h), Some(update)) = (&self.history, &self.pending) {
-            let kept = match update {
-                StreamUpdate::Page(page) => h.on_update(page).await,
-                StreamUpdate::Reset(stream) => {
-                    h.on_reset(stream);
-                    Ok(())
+            match update {
+                StreamUpdate::Page(page) => {
+                    if page.reset {
+                        self.behind.remove(&page.stream);
+                    }
+                    if !self.behind.contains(&page.stream)
+                        && let Err(e) = h.on_update(page).await
+                    {
+                        // the cursor stays where it was, so the next follow reads the page again
+                        tracing::warn!("the history could not keep an update: {e}");
+                        self.behind.insert(page.stream.clone());
+                    }
                 }
-                StreamUpdate::Event(_) => Ok(()),
-            };
-            if let Err(e) = kept {
-                // the cursor stays where it was, so the next follow reads the page again
-                tracing::warn!("the history could not keep an update: {e}");
+                StreamUpdate::Reset(stream) => {
+                    self.behind.remove(stream);
+                    h.on_reset(stream);
+                }
+                StreamUpdate::Event(_) => {}
             }
         }
         self.pending.take()
@@ -222,6 +232,7 @@ impl LocalHistory {
             stream: UpdateStream::start(&self.inner.client, streams),
             history: keeping.then(|| self.clone()),
             pending: None,
+            behind: HashSet::new(),
         }
     }
 
