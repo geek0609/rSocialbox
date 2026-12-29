@@ -3,6 +3,7 @@
 use crate::client::chats::Chats;
 use crate::client::spaces::Space;
 use crate::crypto::spaces as space_crypto;
+use crate::encoding::Received;
 use crate::error::{Error, Result, StandardError};
 use crate::objects::{
     ChatCall, ChatContent, ChatMessage, ChatMessageType, DirectChat, DirectChatResult, DirectEvent,
@@ -143,8 +144,12 @@ impl Chats<'_> {
         kind: ChatMessageType,
         target: Option<Uuid>,
         reply_to: Option<Uuid>,
-        content: Option<ChatContent>,
+        mut content: Option<ChatContent>,
     ) -> Result<ChatMessage> {
+        if let Some(content) = &mut content {
+            // sent as it is now, not as it was read
+            content.received = Received::default();
+        }
         let gone = || {
             let text = format!("The account {} no longer exists", chat.peer);
             Error::protocol(StandardError::PeerNotFound, text)

@@ -3,6 +3,7 @@
 //! A mention is an account hotlink of the text outside links, code and commands, or a link to an account, so a board,
 //! chat, item or file hotlink is never one.
 
+use crate::encoding::Received;
 use crate::objects::{ChatContent, PeerAddress, TextFormat, markup};
 use crate::protocol::constant as limits;
 
@@ -29,6 +30,7 @@ pub fn with_mentions(content: ChatContent) -> ChatContent {
     }
     ChatContent {
         mentions,
+        received: Received::default(),
         ..content
     }
 }
@@ -36,6 +38,7 @@ pub fn with_mentions(content: ChatContent) -> ChatContent {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::encoding::{decode_content, encode_content};
 
     #[test]
     fn finds_mentions_outside_links() {
@@ -48,6 +51,14 @@ mod tests {
         assert_eq!(
             content.mentions,
             vec![PeerAddress::parse("alice@coffee.com").unwrap()]
+        );
+        let read: ChatContent =
+            decode_content(&encode_content(&ChatContent::text("@bob@teapot.com")).unwrap())
+                .unwrap();
+        let sent = encode_content(&with_mentions(read)).unwrap();
+        assert_eq!(
+            decode_content::<ChatContent>(&sent).unwrap().mentions.len(),
+            1
         );
         assert!(find("a.b@c.com").len() == 1 && find("x/a@c.com").is_empty());
     }
