@@ -62,6 +62,8 @@ pub const DEFAULT_INBOX_WINDOW: usize = 10_000;
 #[derive(Debug, Default)]
 pub(crate) struct InboxState {
     mailbox: tokio::sync::Mutex<Mailbox>,
+    /// Held while mail is archived, so no other call acknowledges what is not safe yet.
+    archiving: tokio::sync::Mutex<()>,
     /// The filter rules, as of a head of their collection.
     rules: std::sync::Mutex<Option<(i64, Vec<MailRule>)>>,
 }

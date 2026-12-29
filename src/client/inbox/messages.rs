@@ -197,6 +197,7 @@ impl Inbox<'_> {
         mut sink: impl FnMut(MailFile) -> Result<()>,
         durable: impl FnOnce() -> Result<()>,
     ) -> Result<usize> {
+        let _archiving = self.client.inner.inbox.archiving.lock().await;
         self.sync().await?;
         self.client.require_key_ring().await?;
         let me = self.client.require_address()?;
@@ -252,14 +253,10 @@ impl Inbox<'_> {
                 break;
             }
         }
-        let archived = {
-            let mut mailbox = self.client.inner.inbox.mailbox.lock().await;
-            mailbox.archived = mailbox.archived.max(position);
-            mailbox.archived
-        };
         durable()?;
         self.record_arrivals(&kept).await?;
-        self.ack(archived).await?;
+        self.set_archived(position).await;
+        self.ack(self.archived().await).await?;
         Ok(kept.len())
     }
 
