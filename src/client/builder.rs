@@ -6,6 +6,7 @@ use super::{
     SessionIdentity, SocialboxClient,
 };
 use crate::client::files::ChunkStore;
+use crate::client::inbox::DEFAULT_INBOX_WINDOW;
 use crate::client::linking::LinkedAccount;
 use crate::crypto::sync::KeyRing;
 use crate::crypto::{KexKeyPair, SigningKeyPair, TypedKey};
@@ -60,6 +61,7 @@ pub struct Builder {
     proxy_remote: bool,
     traffic: Arc<Traffic>,
     chunk_store: Option<Arc<ChunkStore>>,
+    inbox_window: usize,
     root_secrets: Option<Vec<Vec<u8>>>,
     import_log: Option<AccountLogPage>,
     recovery_key: Option<TypedKey>,
@@ -97,6 +99,7 @@ impl Default for Builder {
             proxy_remote: false,
             traffic: Arc::default(),
             chunk_store: None,
+            inbox_window: DEFAULT_INBOX_WINDOW,
             root_secrets: None,
             import_log: None,
             recovery_key: None,
@@ -250,6 +253,14 @@ impl Builder {
         self
     }
 
+    /// How many mailbox entries the client keeps in memory, the newest ones (at least one). Older mail stays reachable
+    /// through the device's history and by listing again.
+    #[must_use]
+    pub fn inbox_window(mut self, entries: usize) -> Self {
+        self.inbox_window = entries.max(1);
+        self
+    }
+
     /// Counts what the client moves with another client's ([`SocialboxClient::traffic`]).
     #[must_use]
     pub(crate) fn traffic(mut self, traffic: Arc<Traffic>) -> Self {
@@ -397,6 +408,7 @@ impl Builder {
             via: self.via.as_ref().map(|h| Arc::downgrade(&h.inner)),
             traffic: self.traffic,
             chunk_store: self.chunk_store,
+            inbox_window: self.inbox_window,
         });
         client.set_proxy_remote(self.proxy_remote);
         *client.inner.arrival.locked() = Arrival {

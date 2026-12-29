@@ -230,6 +230,7 @@ pub(super) struct Setup {
     pub(super) traffic: Arc<Traffic>,
     /// Where fetched chunks of files are kept.
     pub(super) chunk_store: Option<Arc<ChunkStore>>,
+    pub(super) inbox_window: usize,
 }
 
 impl Setup {
@@ -252,6 +253,7 @@ impl Setup {
             via: None,
             traffic: Arc::default(),
             chunk_store: None,
+            inbox_window: DEFAULT_INBOX_WINDOW,
         }
     }
 }
@@ -275,6 +277,7 @@ impl SocialboxClient {
             via,
             traffic,
             chunk_store,
+            inbox_window,
         } = setup;
         let kind = transports[0];
         Self {
@@ -336,7 +339,7 @@ impl SocialboxClient {
                 notifications: NotificationsState::default(),
                 p2p: Default::default(),
                 history: Mutex::new(None),
-                inbox_window: DEFAULT_INBOX_WINDOW,
+                inbox_window,
                 link: Mutex::default(),
                 reconnect: tokio::sync::Mutex::new(()),
                 connection_generation: AtomicU64::new(0),
