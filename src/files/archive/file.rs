@@ -344,9 +344,13 @@ impl ArchiveFile {
         }
         let (mut position, mut newest, mut tail) = (object_end, None, sections_end);
         while position < sections_end {
-            let Ok(frame) = read_frame(&self.file, &self.header, position, sections_end) else {
-                tail = position;
-                break;
+            let frame = match read_frame(&self.file, &self.header, position, sections_end) {
+                Ok(f) => f,
+                Err(e) if e.is_read_failure() => return Err(e),
+                Err(_) => {
+                    tail = position;
+                    break;
+                }
             };
             if frame.tag == TAG_CHECKPOINT {
                 newest = Some(frame.offset);
@@ -361,6 +365,7 @@ impl ArchiveFile {
         if let Some(n) = newest {
             match self.load_checkpoints(n) {
                 Ok(end) => indexed = end,
+                Err(e) if e.is_read_failure() => return Err(e),
                 Err(_) => {
                     self.index.clear();
                     self.since_checkpoint.clear();
@@ -446,6 +451,7 @@ impl ArchiveFile {
         while position < to {
             let frame = match read_frame(&self.file, &self.header, position, to) {
                 Ok(f) => f,
+                Err(e) if e.is_read_failure() => return Err(e),
                 Err(_) if recovering => return Ok(position),
                 Err(e) => {
                     return Err(Error::integrity(format!(
@@ -457,6 +463,7 @@ impl ArchiveFile {
             if frame.tag == TAG_BLOCK {
                 let block = match self.decode_block(&frame) {
                     Ok(b) => b,
+                    Err(e) if e.is_read_failure() => return Err(e),
                     Err(_) if recovering && frame.end() == to => return Ok(position),
                     Err(e) => {
                         self.damage = Some(format!(

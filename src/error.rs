@@ -201,6 +201,11 @@ pub enum Error {
 }
 
 impl Error {
+    /// Whether reading a file failed, rather than what it holds being cut short or damaged.
+    pub(crate) fn is_read_failure(&self) -> bool {
+        matches!(self, Self::Io(e) if e.kind() != std::io::ErrorKind::UnexpectedEof)
+    }
+
     /// A protocol error built locally (unauthenticated).
     pub fn protocol(error: StandardError, message: impl Into<String>) -> Self {
         Error::Protocol {
