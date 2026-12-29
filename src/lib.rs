@@ -1,0 +1,24 @@
+//! # rsocialbox
+//!
+//! Socialbox, the federated, end-to-end encrypted messaging protocol, in one crate, including a full client.
+//! This crate includes everything needed to be related to the protocol.
+//!
+//! # Parts
+//!
+//! - [`protocol`]: the version, constants, server properties, method names and wire enums.
+//! - [`encoding`]: length-prefixed signing bytes, JSON, MessagePack and the Cap'n Proto codec.
+//! - [`crypto`]: typed keys, ML-DSA-65 signatures, the `x25519-mlkem768` KEM, seals and the transparency log.
+//! - [`objects`]: every protocol object, with its signing and checks.
+//! - [`verify`]: replaying and checking account, space and relationship logs.
+
+pub mod crypto;
+pub mod encoding;
+pub mod error;
+mod locks;
+pub mod objects;
+pub mod protocol;
+pub mod verify;
+
+/// A boxed, sendable future (used by the handler traits).
+pub type BoxFuture<'a, T> = std::pin::Pin<Box<dyn std::future::Future<Output = T> + Send + 'a>>;
+pub use error::{Error, Result, StandardError};
