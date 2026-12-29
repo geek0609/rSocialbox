@@ -1,0 +1,182 @@
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'release' }}
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Set up the build
+        uses: ./.github/actions/setup
+
+      - name: Check the formatting
+        run: cargo fmt --check
+
+      - name: Run Clippy
+        run: make clippy CLIPPY_FLAGS="-D warnings"
+
+  msrv:
+    name: Minimum Rust version
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Read the version from Cargo.toml
+        id: rust
+        run: echo "version=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)" >> "$GITHUB_OUTPUT"
+
+      - name: Set up the build
+        uses: ./.github/actions/setup
+        with:
+          toolchain: ${{ steps.rust.outputs.version }}
+
+      - name: Check the library
+        run: cargo check --locked --lib
+
+  test:
+    name: Test on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Set up the build
+        uses: ./.github/actions/setup
+
+      - name: Run the tests
+        run: cargo test --locked
+
+  integration:
+    name: Integration
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Set up the build
+        uses: ./.github/actions/setup
+
+      - name: Start the test servers
+        run: make docker-up
+
+      - name: Run the integration tests
+        run: make integration
+
+      - name: Collect the server logs
+        if: always()
+        run: docker compose -f tests/servers/docker-compose.yml logs --no-color --timestamps | gzip > server-logs.log.gz
+
+      - name: Upload the server logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          path: server-logs.log.gz
+          archive: false
+          retention-days: 14
+
+  docs:
+    name: Documentation
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Set up the build
+        uses: ./.github/actions/setup
+
+      - name: Build the documentation
+        run: make docs
+
+      - name: Upload the documentation
+        uses: actions/upload-artifact@v7
+        with:
+          path: target/rsocialbox-docs.zip
+          archive: false
+          if-no-files-found: error
+
+      - name: Upload the website
+        if: github.ref == 'refs/heads/master'
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: target/doc
+
+  pages:
+    name: GitHub Pages
+    if: github.ref == 'refs/heads/master'
+    needs: docs
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Publish the documentation
+        id: deployment
+        uses: actions/deploy-pages@v5
+
+  release:
+    name: Release files
+    if: github.event_name == 'release'
+    needs: [lint, msrv, test, integration, docs]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Download the documentation
+        uses: actions/download-artifact@v8
+        with:
+          pattern: rsocialbox-docs.zip
+          path: files
+          merge-multiple: true
+          skip-decompress: true
+
+      - name: Attach the documentation to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$TAG" files/rsocialbox-docs.zip --clobber

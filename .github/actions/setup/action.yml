@@ -1,0 +1,35 @@
+name: Set up the build
+description: Installs Rust and the Cap'n Proto compiler, and restores the build cache
+
+inputs:
+  toolchain:
+    description: The Rust toolchain
+    default: stable
+
+runs:
+  using: composite
+  steps:
+    - name: Install Rust
+      shell: bash
+      env:
+        TOOLCHAIN: ${{ inputs.toolchain }}
+      run: |
+        rustup toolchain install "$TOOLCHAIN" --profile minimal --component clippy,rustfmt
+        rustup default "$TOOLCHAIN"
+        rustc --version
+
+    - name: Install Cap'n Proto
+      shell: bash
+      run: |
+        case "$RUNNER_OS" in
+          Linux) sudo apt-get update && sudo apt-get install -y --no-install-recommends capnproto libcapnp-dev ;;
+          macOS) brew install capnp ;;
+          Windows)
+            choco install capnproto --yes --no-progress
+            include=$(dirname "$(dirname "$(find /c/ProgramData/chocolatey/lib/capnproto -path '*/src/capnp/rpc.capnp')")")
+            echo "CAPNP_INCLUDE=$(cygpath -m "$include")" >> "$GITHUB_ENV" ;;
+        esac
+        capnp --version
+
+    - name: Restore the build cache
+      uses: Swatinem/rust-cache@v2

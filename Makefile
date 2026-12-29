@@ -19,7 +19,7 @@ check:
 	$(CARGO) check --all-targets
 
 clippy:
-	$(CARGO) clippy --all-targets
+	$(CARGO) clippy --all-targets -- $(CLIPPY_FLAGS)
 
 doc:
 	$(CARGO) doc --no-deps
