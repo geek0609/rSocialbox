@@ -437,8 +437,10 @@ impl<K: ReplayKind> SpaceReplay<K> {
         all: &[Opened<K::Record>],
         context: &ReplayContext<'_>,
     ) -> Result<()> {
+        // a call dropped halfway leaves no generation, so the next one replays everything
+        let replayed = std::mem::replace(&mut self.generation, -1);
         let extends = self.state.is_some()
-            && generation == self.generation
+            && generation == replayed
             && all.len() >= self.consumed
             && context.now - self.replayed < FULL_INTERVAL;
         if !extends || !self.extend(&all[self.consumed..], context).await? {
