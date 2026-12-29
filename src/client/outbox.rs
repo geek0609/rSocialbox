@@ -105,17 +105,17 @@ impl SocialboxClient {
         Ok(answered)
     }
 
-    /// Changes the outbox; false when there is no unlocked history to keep it in.
+    /// Changes the outbox; false when there is no unlocked history to keep it in, or it cannot be read.
     fn outbox_update(&self, change: impl FnOnce(&mut Vec<OutboxEntry>)) -> bool {
         let Some(history) = self.history().filter(|h| h.is_unlocked()) else {
             return false;
         };
         let _guard = LOCK.locked();
-        let mut entries: Vec<OutboxEntry> = history
-            .load_state(OUTBOX)
-            .ok()
-            .flatten()
-            .unwrap_or_default();
+        // an outbox that cannot be read is left as it is, since saving would drop what waits in it
+        let Ok(stored) = history.load_state(OUTBOX) else {
+            return false;
+        };
+        let mut entries: Vec<OutboxEntry> = stored.unwrap_or_default();
         change(&mut entries);
         history.save_state(OUTBOX, &entries).is_ok()
     }
