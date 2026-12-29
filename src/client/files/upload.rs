@@ -3,7 +3,7 @@
 use super::{Files, Ticket, blocking, digest_file, require_source, run_parallel};
 use crate::crypto::{HASH_LENGTH, files as fc};
 use crate::encoding::Bytes;
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::objects::{FileEntry, FileReference, FileUpload, MediaInfo, MediaType};
 use crate::protocol::now_ms;
 use std::path::Path;
@@ -236,6 +236,11 @@ impl<'a> Files<'a> {
         };
         let mut missing = upload.missing;
         while !missing.is_empty() {
+            if missing.iter().any(|i| !(0..count).contains(i)) {
+                return Err(Error::invalid(
+                    "the server asks for chunks the file does not have",
+                ));
+            }
             let (source, ticket, data, last_chunk) = (&source, &ticket, &data, &last_chunk);
             // by value: a `|&index|` closure makes the future not Send (rust-lang/rust#110338)
             let parts = missing.iter().copied().map(|index| async move {
