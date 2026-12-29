@@ -1001,6 +1001,7 @@ impl SocialboxClient {
         for task in self.inner.tasks.locked().drain(..) {
             task.abort();
         }
+        self.reset_rpc(&Error::Closed, None);
         if let Some(t) = self.inner.connection.reading().transport.clone() {
             t.close();
         }
