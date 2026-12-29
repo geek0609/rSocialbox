@@ -691,11 +691,8 @@ impl SocialboxFile {
                         data,
                     });
                 }
-                _ => {
-                    return Err(Error::invalid(
-                        "the file holds sections this client does not read",
-                    ));
-                }
+                // sections of types this reader does not know are skipped, and still counted
+                _ => {}
             }
             sections += 1;
             offset = start + payload.len();
