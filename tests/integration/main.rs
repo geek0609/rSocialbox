@@ -4,6 +4,7 @@
 //! They are skipped unless `SOCIALBOX_DNS_MOCKS` names the DNS mock file, as `make integration` does.
 
 mod accounts;
+mod boards;
 mod calls;
 mod files;
 mod mail;

@@ -246,6 +246,11 @@ pub(crate) fn failed_with<T>(result: Result<T, Error>, error: StandardError) -> 
     result.is_err_and(|e| e.standard() == Some(error))
 }
 
+/// A name for a public board or chat that no other test uses.
+pub(crate) fn space_name() -> String {
+    format!("rs_{}", &uuid_v7().simple().to_string()[20..])
+}
+
 pub(crate) fn scratch_dir(name: &str) -> std::path::PathBuf {
     std::env::temp_dir().join(format!("rsocialbox-it-{name}-{}", uuid_v7().simple()))
 }
