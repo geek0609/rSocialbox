@@ -193,17 +193,19 @@ impl StreamTransport {
         } else {
             format!("{address}:{}", if tls { 443 } else { 80 })
         };
-        let socket = tokio::time::timeout(timeout, async {
-            connect_any(tokio::net::lookup_host(&address).await?.collect()).await
-        })
-        .await
-        .map_err(|_| Error::Timeout)?
-        .map_err(|e| {
+        let deadline = tokio::time::Instant::now() + timeout;
+        let unreachable = |e: std::io::Error| {
             Error::protocol(
                 StandardError::ServerUnavailable,
                 format!("failed to connect to {endpoint}: {e}"),
             )
-        })?;
+        };
+        let socket = tokio::time::timeout_at(deadline, async {
+            connect_any(tokio::net::lookup_host(&address).await?.collect()).await
+        })
+        .await
+        .map_err(|_| Error::Timeout)?
+        .map_err(unreachable)?;
         socket.set_nodelay(true)?;
         if tls {
             let mut roots = tokio_rustls::rustls::RootCertStore::empty();
@@ -213,9 +215,11 @@ impl StreamTransport {
                 .with_no_client_auth();
             let name = tokio_rustls::rustls::pki_types::ServerName::try_from(host)
                 .map_err(|e| Error::invalid(e.to_string()))?;
-            let stream = tokio_rustls::TlsConnector::from(Arc::new(config))
-                .connect(name, socket)
-                .await?;
+            let connector = tokio_rustls::TlsConnector::from(Arc::new(config));
+            let stream = tokio::time::timeout_at(deadline, connector.connect(name, socket))
+                .await
+                .map_err(|_| Error::Timeout)?
+                .map_err(unreachable)?;
             Self::run_tcp(stream, listener, timeout).await
         } else {
             Self::run_tcp(socket, listener, timeout).await
@@ -504,6 +508,15 @@ mod tests {
         );
         assert!(connect_any(vec![closed]).await.is_err());
         assert!(connect_any(vec![]).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn a_silent_tls_server_times_out() {
+        let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let endpoint = format!("tls://{}", server.local_addr().unwrap());
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let connected = StreamTransport::connect_tcp(&endpoint, tx, Duration::from_millis(200));
+        assert!(matches!(connected.await, Err(Error::Timeout)));
     }
 
     #[tokio::test]
