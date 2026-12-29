@@ -373,14 +373,12 @@ impl Inbox<'_> {
         state: &AccountState,
     ) -> Checked<()> {
         let signer = Some(&stamp.signer);
-        if &stamp.sender != me
-            && self
-                .client
-                .contacts()
-                .is_replaced(&stamp.sender)
-                .await
-                .unwrap_or(false)
-        {
+        // what cannot be checked now is not verified
+        let unread = |e: Error| {
+            MessageVerification::unavailable(format!("the contact could not be read: {e}"), signer)
+        };
+        let contacts = self.client.contacts();
+        if &stamp.sender != me && contacts.is_replaced(&stamp.sender).await.map_err(unread)? {
             return Err(MessageVerification {
                 status: VerificationStatus::AccountReplaced,
                 reason: Some(
@@ -391,12 +389,10 @@ impl Inbox<'_> {
             });
         }
         if &stamp.sender != me
-            && self
-                .client
-                .contacts()
+            && contacts
                 .is_key_changed(&stamp.sender)
                 .await
-                .unwrap_or(false)
+                .map_err(unread)?
         {
             return Err(MessageVerification {
                 status: VerificationStatus::KeyChanged,
