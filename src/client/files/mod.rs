@@ -107,21 +107,25 @@ impl Ticket<'_> {
         &self,
         action: impl Fn(Transfer) -> F,
     ) -> Result<T> {
+        let mut refused = false;
         for attempt in 1.. {
-            let current = {
-                let mut ticket = self.current.lock().await;
-                if ticket.expires - now_ms() < 5_000 {
-                    *ticket = (self.renew)().await?;
-                }
-                ticket.clone()
-            };
-            match action(current).await {
+            let done = async {
+                let current = {
+                    let mut ticket = self.current.lock().await;
+                    if refused || ticket.expires - now_ms() < 5_000 {
+                        // fails with NOT_FOUND if the file is gone or access ended
+                        *ticket = (self.renew)().await?;
+                    }
+                    ticket.clone()
+                };
+                action(current).await
+            }
+            .await;
+            refused = false;
+            match done {
                 Ok(v) => return Ok(v),
                 Err(e) if attempt >= MAX_ATTEMPTS => return Err(e),
-                Err(e) if e.is(StandardError::TransferInvalid) => {
-                    // renewing fails with NOT_FOUND if the file is gone or access ended
-                    *self.current.lock().await = (self.renew)().await?;
-                }
+                Err(e) if e.is(StandardError::TransferInvalid) => refused = true,
                 Err(e)
                     if e.is(StandardError::RateLimited)
                         || e.is(StandardError::ServerUnavailable)
