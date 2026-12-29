@@ -249,6 +249,11 @@ impl SyncStore<'_> {
             return Ok(value);
         }
         let generation = ring.generation();
+        if !ring.has_vault(generation) {
+            return Err(Error::crypto(format!(
+                "this session does not hold the vault secret of generation {generation}"
+            )));
+        }
         let origin = self.client.require_account_origin()?;
         let key = ring.keep_key(generation)?;
         let seal = KeptSeal::seal(&key, &origin, generation, collection, name, &value)?;
