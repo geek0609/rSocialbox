@@ -5,6 +5,7 @@ use super::Shared;
 use super::api::{AccountState, ClientId, Object, Parameters, Request, RequestId, Response};
 use super::store::Store;
 use crate::client::{ChallengeHandler, RecoveryCode};
+use crate::crypto::TypedKey;
 use crate::files::IdentityFile;
 use crate::locks::Lock;
 use crate::objects::{Challenge, PeerAddress};
@@ -239,9 +240,8 @@ impl Actor {
             } => {
                 let recovery = RecoveryCode::parse(&recovery_code)?.public_key();
                 let (store, builder) = (self.store()?, self.sign_in_start(&address)?);
-                let builder = builder.recovery_key(recovery);
                 self.sign_in(id, async move {
-                    connect(&store, builder, IdentityFile::generate(address)).await
+                    create_account(&store, builder, address, recovery).await
                 });
             }
             Request::AnswerChallenge { answer } => {
@@ -386,6 +386,36 @@ impl Actor {
                 self.respond(id, Object::error(&e));
                 self.set_state(AccountState::WaitAccount);
             }
+        }
+    }
+}
+
+/// Registers an account with a new key. The key is kept before the server sees it: when the answer to a registration is
+/// lost, the account exists already, and nobody could use it without the key.
+async fn create_account(
+    store: &Store,
+    builder: Builder,
+    address: PeerAddress,
+    recovery: TypedKey,
+) -> Result<SocialboxClient> {
+    let identity = match store.kept_identity(&address)? {
+        Some(kept) => kept,
+        None => {
+            let made = IdentityFile::generate(address);
+            store.keep_identity(&made)?;
+            made
+        }
+    };
+    let client = connect(store, builder.recovery_key(recovery.clone()), identity).await?;
+    // the kept key may be of an attempt that did register it, with the code shown then
+    match client.resolve_own_state().await {
+        Ok(state) if state.recovery_key() == Some(&recovery) => Ok(client),
+        other => {
+            client.close();
+            other?;
+            Err(Error::invalid(
+                "the account exists already, with another recovery code: sign in to it instead",
+            ))
         }
     }
 }
