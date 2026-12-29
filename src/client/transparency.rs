@@ -63,6 +63,15 @@ pub struct Transparency<'a> {
     pub(crate) client: &'a SocialboxClient,
 }
 
+/// Whether the head another device shared stays in place of this one: it is as new, and signed by the key that signed
+/// this one or by `trusted`.
+fn stays(shared: &TransparencyHead, head: &TransparencyHead, trusted: Option<&TypedKey>) -> bool {
+    shared.size >= head.size
+        && shared.domain == head.domain
+        && (shared.host_key == head.host_key || Some(&shared.host_key) == trusted)
+        && shared.verify_signature()
+}
+
 fn failed(message: String) -> Error {
     Error::verification(VerificationReason::Transparency, message)
 }
@@ -402,17 +411,22 @@ impl Transparency<'_> {
                     };
                     transparency.state().unshared.locked().remove(&domain);
                     let encoded = encode_typed(Encoding::Msgpack, &head)?;
+                    let decode = |value: &[u8]| {
+                        decode_typed::<TransparencyHead>(Encoding::Msgpack, value).ok()
+                    };
+                    let shared = client.sync().get(HEADS, &domain).await?;
+                    let trusted = match shared.as_deref().and_then(decode) {
+                        Some(s) if transparency.is_trusted(&s).await => Some(s.host_key),
+                        _ => None,
+                    };
                     // merged with what another device shared meanwhile, so neither overwrites a newer head
                     client
                         .sync()
-                        .update(HEADS, &domain, |value| {
-                            let current = value.and_then(|v| {
-                                decode_typed::<TransparencyHead>(Encoding::Msgpack, v).ok()
-                            });
-                            match current {
-                                Some(c) if c.size >= head.size => value.map(<[u8]>::to_vec),
-                                _ => Some(encoded.clone()),
+                        .update(HEADS, &domain, |value| match value.and_then(decode) {
+                            Some(s) if stays(&s, &head, trusted.as_ref()) => {
+                                value.map(<[u8]>::to_vec)
                             }
+                            _ => Some(encoded.clone()),
                         })
                         .await?;
                 }
@@ -514,5 +528,31 @@ impl Transparency<'_> {
         };
         let consistent = self.is_consistent(&known, size, root).await?;
         Ok((!consistent).then(|| format!("The transparency history of {domain} that the sender says it saw does not fit the one this account holds, so the sender or {domain} is lying")))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::crypto::SigningKeyPair;
+
+    #[test]
+    fn only_a_newer_head_of_a_trusted_key_outlasts_ours() {
+        let (host, other) = (SigningKeyPair::generate(), SigningKeyPair::generate());
+        let head = |domain: &str, size: i64, key: &SigningKeyPair| {
+            TransparencyHead::create(domain, size, &[1; 32], &[2; 32], key)
+        };
+        let ours = head("coffee.com", 5, &host);
+        assert!(stays(&head("coffee.com", 5, &host), &ours, None));
+        assert!(!stays(&head("coffee.com", 4, &host), &ours, None));
+        assert!(!stays(&head("tea.com", 9, &host), &ours, None));
+        let rotated = head("coffee.com", 9, &other);
+        assert!(!stays(&rotated, &ours, None));
+        assert!(stays(&rotated, &ours, Some(other.public_key())));
+        let forged = TransparencyHead {
+            size: 99,
+            ..head("coffee.com", 5, &host)
+        };
+        assert!(!stays(&forged, &ours, None));
     }
 }
