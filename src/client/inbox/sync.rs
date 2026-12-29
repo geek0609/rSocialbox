@@ -2,15 +2,36 @@
 
 use super::receipts::is_receipt;
 use super::{
-    Inbox, MUTES, MailboxEntry, STATE, VerificationStatus, decode_state, folder_of, mute_name,
+    Inbox, InboxState, MUTES, MailboxEntry, STATE, VerificationStatus, decode_state, folder_of,
+    mute_name,
 };
 use crate::client::moving::Moved;
 use crate::error::Result;
+use crate::locks::Lock;
 use crate::objects::{
     AccountState, Contact, InboxCategory, InboxMessageType, NotificationContent, PeerAddress,
     ReachPass, TrustGrant, notification_category,
 };
 use uuid::Uuid;
+
+/// The changes a sync works on, put back for the next one when it fails or is cancelled.
+struct Unfinished<'a> {
+    inbox: &'a InboxState,
+    changed: Vec<MailboxEntry>,
+}
+
+impl<'a> Unfinished<'a> {
+    fn take(inbox: &'a InboxState) -> Self {
+        let changed = std::mem::take(&mut *inbox.unfinished.locked());
+        Self { inbox, changed }
+    }
+}
+
+impl Drop for Unfinished<'_> {
+    fn drop(&mut self) {
+        self.inbox.unfinished.locked().append(&mut self.changed);
+    }
+}
 
 impl Inbox<'_> {
     /// Reads every change since the last call, opens and verifies new entries, drops unwanted ones and takes trust
@@ -25,7 +46,10 @@ impl Inbox<'_> {
         let mut mailbox = self.client.inner.inbox.mailbox.lock().await;
         self.client.require_key_ring().await?;
         let me = self.client.require_address()?.clone();
-        let mut changed: Vec<MailboxEntry> = vec![];
+        let mut sync = Unfinished::take(&self.client.inner.inbox);
+        let changed = &mut sync.changed;
+        // what an unfinished sync took in may be gone since
+        changed.retain(|e| mailbox.entries.iter().any(|(u, _)| *u == e.item.item_uuid));
         loop {
             let page = self.list(mailbox.cursor, None).await?;
             if page.reset {
@@ -38,6 +62,7 @@ impl Inbox<'_> {
             for item in page.items {
                 if item.deleted {
                     mailbox.entries.retain(|(u, _)| *u != item.item_uuid);
+                    changed.retain(|e| e.item.item_uuid != item.item_uuid);
                     if let Some(history) = &history {
                         if !item.forgotten {
                             // deleted on another device, so it is forgotten here too, kept copy included
@@ -59,6 +84,7 @@ impl Inbox<'_> {
                 let entry = self.open_entry(&me, item).await;
                 // newest last, so a changed entry moves to the end and the oldest beyond the window leave memory
                 mailbox.entries.push((entry.item.item_uuid, entry.clone()));
+                changed.retain(|e| e.item.item_uuid != entry.item.item_uuid);
                 changed.push(entry);
                 let window = self.client.inbox_window();
                 if mailbox.entries.len() > window {
@@ -79,7 +105,7 @@ impl Inbox<'_> {
         let dropped = if changed.is_empty() {
             vec![]
         } else {
-            self.unwanted(&changed).await?
+            self.unwanted(changed).await?
         };
         if !dropped.is_empty() {
             self.delete_for_good(&dropped).await?;
@@ -124,8 +150,8 @@ impl Inbox<'_> {
             let mailbox = self.client.inner.inbox.mailbox.lock().await;
             changed.retain(|e| mailbox.entries.iter().any(|(u, _)| *u == e.item.item_uuid));
         }
-        self.sync_receipts(&me, &mut changed).await?;
-        Ok(changed)
+        self.sync_receipts(&me, changed).await?;
+        Ok(std::mem::take(changed))
     }
 
     /// Takes read receipts out of the changes, and the ones whose sender could not be checked before.

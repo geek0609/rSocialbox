@@ -64,6 +64,8 @@ pub(crate) struct InboxState {
     mailbox: tokio::sync::Mutex<Mailbox>,
     /// Held while mail is archived, so no other call acknowledges what is not safe yet.
     archiving: tokio::sync::Mutex<()>,
+    /// Changes a sync took in but did not finish with, for the next one.
+    unfinished: std::sync::Mutex<Vec<MailboxEntry>>,
     /// The filter rules, as of a head of their collection.
     rules: std::sync::Mutex<Option<(i64, Vec<MailRule>)>>,
 }
