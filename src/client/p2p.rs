@@ -272,7 +272,7 @@ impl P2p<'_> {
         }
         let session = self.private_session(space).await?;
         let current = session.current().await;
-        let key = space_crypto::content_key(
+        let key = space_crypto::signal_key(
             space.kind(),
             session.nonce(),
             current.epoch,
@@ -666,7 +666,7 @@ impl P2p<'_> {
                 .await
                 .into_iter()
                 .find(|s| s.epoch == envelope.epoch)?;
-            let key = space_crypto::content_key(
+            let key = space_crypto::signal_key(
                 space.kind(),
                 session.nonce(),
                 envelope.epoch,
