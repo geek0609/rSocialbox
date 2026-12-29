@@ -12,6 +12,21 @@
 //! - [`verify`]: replaying and checking account, space and relationship logs.
 //! - [`files`]: sealed `SBOX` files (identity, session and bot keys), archives and portable files.
 //! - [`session`], [`transport`] and [`resolver`]: envelopes and their keys, frames and HTTP, DNS and host key pins.
+//! - [`server`]: the server side of the handshake, sessions and method dispatch, without I/O or policy.
+//!
+//! # A server
+//!
+//! A server registers one handler per method and passes the envelopes it receives to its sessions:
+//!
+//! ```
+//! use rsocialbox::server::{Methods, Request};
+//!
+//! let methods = Methods::<()>::new()
+//!     .on("ping", |_: Request<()>| async { Ok(true) })?;
+//! # Ok::<(), rsocialbox::Error>(())
+//! ```
+//!
+//! `tests/server.rs` builds a complete server on the public API: listeners, the handshake, sessions and pushes.
 
 pub mod crypto;
 pub mod encoding;
@@ -22,6 +37,7 @@ pub mod objects;
 pub mod protocol;
 pub mod resolver;
 mod rpc;
+pub mod server;
 pub mod session;
 pub mod transport;
 pub mod verify;
