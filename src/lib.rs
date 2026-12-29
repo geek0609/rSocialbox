@@ -11,6 +11,7 @@
 //! - [`objects`]: every protocol object, with its signing and checks.
 //! - [`verify`]: replaying and checking account, space and relationship logs.
 //! - [`files`]: sealed `SBOX` files (identity, session and bot keys), archives and portable files.
+//! - [`session`], [`transport`] and [`resolver`]: envelopes and their keys, frames and HTTP, DNS and host key pins.
 
 pub mod crypto;
 pub mod encoding;
@@ -19,6 +20,7 @@ pub mod files;
 mod locks;
 pub mod objects;
 pub mod protocol;
+pub mod resolver;
 mod rpc;
 pub mod session;
 pub mod transport;
