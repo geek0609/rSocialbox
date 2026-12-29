@@ -11,13 +11,22 @@ use crate::objects::{BlockedPeer, RelationshipEntry, RelationshipHead, Relations
 use crate::params;
 use crate::protocol::{method, now_ms};
 use crate::verify::RelationshipLog;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 fn archive_of(block_list: bool) -> &'static str {
     if block_list {
         "core.relationships.blocks"
     } else {
         "core.relationships.revocations"
+    }
+}
+
+/// Marks a running check, until it is dropped, so also when the check was cancelled.
+struct Checking<'a>(&'a AtomicBool);
+
+impl Drop for Checking<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
     }
 }
 
@@ -77,6 +86,7 @@ impl<'a> Contacts<'a> {
         {
             return Ok(());
         }
+        let _checking = Checking(&self.state().checking);
         let mut result = Ok(());
         for block_list in [true, false] {
             result = self.check_list(block_list, force).await;
@@ -88,7 +98,6 @@ impl<'a> Contacts<'a> {
             }
         }
         *self.state().problem.locked() = result.as_ref().err().map(|e| e.to_string());
-        self.state().checking.store(false, Ordering::SeqCst);
         result
     }
 
