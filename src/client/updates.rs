@@ -445,17 +445,18 @@ async fn learn_positions(shared: &Shared) -> Result<()> {
     if unknown.is_empty() {
         return Ok(());
     }
-    let unknown = proved(shared, unknown, method::UPDATES_POLL).await?;
-    for page in shared
-        .client
-        .updates()
-        .poll(&unknown, None, None)
-        .await?
-        .streams
-    {
-        let mut f = shared.follow.locked();
-        if f.cursor(&page.stream) == Some(None) {
-            f.set(&page.stream, page.cursor);
+    for part in chunks(proved(shared, unknown, method::UPDATES_POLL).await?) {
+        for page in shared
+            .client
+            .updates()
+            .poll(&part, None, None)
+            .await?
+            .streams
+        {
+            let mut f = shared.follow.locked();
+            if f.cursor(&page.stream) == Some(None) {
+                f.set(&page.stream, page.cursor);
+            }
         }
     }
     Ok(())
