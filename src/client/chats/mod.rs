@@ -213,11 +213,9 @@ impl<'a> Chats<'a> {
         let mut read = BTreeMap::new();
         let mut seen = HashSet::new();
         for view in views {
-            let Some(service) = view
-                .service
-                .as_ref()
-                .filter(|s| s.is_well_formed() && view.author != Some(AuthorStatus::Unavailable))
-            else {
+            let Some(service) = view.service.as_ref().filter(|_| {
+                view.is_well_formed() && view.author != Some(AuthorStatus::Unavailable)
+            }) else {
                 continue;
             };
             let says = if let Some(entry) = &service.entry {
@@ -300,7 +298,9 @@ impl<'a> Chats<'a> {
         let mut labelled = Vec::with_capacity(views.len());
         let mut log_answers = true;
         for view in views {
-            let status = if let Some(service) = &view.service {
+            let status = if !view.is_well_formed() {
+                None
+            } else if let Some(service) = &view.service {
                 if !log_answers && service.entry.is_some() {
                     Some(AuthorStatus::Unavailable)
                 } else {

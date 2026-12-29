@@ -263,6 +263,20 @@ impl ChatMessageView {
         self
     }
 
+    /// Whether it is either a message or a service message, and not both.
+    #[must_use]
+    pub fn is_well_formed(&self) -> bool {
+        match &self.service {
+            Some(service) => {
+                service.is_well_formed()
+                    && self.message.is_none()
+                    && self.content.is_none()
+                    && self.edit.is_none()
+            }
+            None => self.message.is_some(),
+        }
+    }
+
     /// Whether it is a service message.
     #[must_use]
     pub fn is_service(&self) -> bool {
