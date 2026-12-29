@@ -97,7 +97,14 @@ impl<'a> Contacts<'a> {
                 break;
             }
         }
-        *self.state().problem.locked() = result.as_ref().err().map(|e| e.to_string());
+        match &result {
+            Ok(()) => *self.state().problem.locked() = None,
+            Err(e @ Error::Verification { .. }) => {
+                *self.state().problem.locked() = Some(e.to_string());
+            }
+            // the lists were not read, which says nothing about them
+            Err(_) => {}
+        }
         result
     }
 
