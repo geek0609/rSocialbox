@@ -8,7 +8,7 @@ use crate::objects::{
     SpaceAddress,
 };
 use crate::params;
-use crate::protocol::{method, now_ms};
+use crate::protocol::{constant, method, now_ms};
 use std::collections::{BTreeMap, HashSet};
 use uuid::Uuid;
 
@@ -70,7 +70,8 @@ impl<'a> Boards<'a> {
                     .push(s);
             }
         }
-        for boards in by_origin.values() {
+        let followed = by_origin.values();
+        for boards in followed.flat_map(|b| b.chunks(constant::BOARDS_MAX_CHANGES)) {
             self.refresh(boards).await?;
         }
         for s in private {
