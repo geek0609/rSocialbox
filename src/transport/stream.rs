@@ -139,11 +139,22 @@ impl Shared {
     }
 }
 
-/// A TCP or WebSocket connection.
+/// Closes the connection with the last handle on it, as its own tasks keep it open.
+#[derive(Debug)]
+struct Handle(Arc<Shared>);
+
+impl Drop for Handle {
+    fn drop(&mut self) {
+        self.0.close();
+    }
+}
+
+/// A TCP or WebSocket connection, closed when the last clone is dropped.
 #[derive(Debug, Clone)]
 pub struct StreamTransport {
     shared: Arc<Shared>,
     timeout: Duration,
+    _handle: Arc<Handle>,
 }
 
 impl StreamTransport {
@@ -166,7 +177,12 @@ impl StreamTransport {
             answered: AtomicBool::new(false),
             counter: OnceLock::new(),
         });
-        (Self { shared, timeout }, rx)
+        let transport = Self {
+            _handle: Arc::new(Handle(shared.clone())),
+            shared,
+            timeout,
+        };
+        (transport, rx)
     }
 
     /// Connects over TCP: `tcp://host:port` or `tls://host:port`.
@@ -517,6 +533,27 @@ mod tests {
         let (tx, _rx) = mpsc::unbounded_channel();
         let connected = StreamTransport::connect_tcp(&endpoint, tx, Duration::from_millis(200));
         assert!(matches!(connected.await, Err(Error::Timeout)));
+    }
+
+    #[tokio::test]
+    async fn a_dropped_connection_closes() {
+        let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let endpoint = format!("tcp://{}", server.local_addr().unwrap());
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let client = StreamTransport::connect_tcp(&endpoint, tx, Duration::from_secs(5))
+            .await
+            .unwrap();
+        let (mut peer, _) = server.accept().await.unwrap();
+        drop(client.clone());
+        assert!(client.is_connected());
+        drop(client);
+        let mut sent = vec![];
+        let read = peer.read_to_end(&mut sent);
+        assert!(
+            tokio::time::timeout(Duration::from_secs(5), read)
+                .await
+                .is_ok()
+        );
     }
 
     #[tokio::test]
