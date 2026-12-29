@@ -123,6 +123,11 @@ impl LocalHistory {
             Err(e) => return self.recover_cursors(state, &path, &e),
         };
         let Some(key) = self.inner.client.archive_key_for(&ids) else {
+            if let Some(problem) = &state.keys_problem {
+                return Err(Error::invalid(format!(
+                    "The key of the local history could not be fetched: {problem}"
+                )));
+            }
             let reason = if state.excluded {
                 "this session was left out of the generation that locks it"
             } else {

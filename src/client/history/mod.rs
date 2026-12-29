@@ -48,6 +48,8 @@ struct State {
     attempted: i64,
     set_aside: Option<PathBuf>,
     excluded: bool,
+    /// Why the key ring could not be fetched, so a key missing from it may still come.
+    keys_problem: Option<String>,
 }
 
 impl State {
@@ -181,12 +183,16 @@ impl LocalHistory {
         if self.inner.client.address().is_none() {
             return;
         }
-        if let Err(Error::Verification {
-            reason: VerificationReason::SessionExcluded,
-            ..
-        }) = self.inner.client.require_key_ring().await
-        {
-            self.inner.state.locked().excluded = true;
+        let fetched = self.inner.client.require_key_ring().await;
+        let mut state = self.inner.state.locked();
+        state.keys_problem = None;
+        match fetched {
+            Ok(_) => {}
+            Err(Error::Verification {
+                reason: VerificationReason::SessionExcluded,
+                ..
+            }) => state.excluded = true,
+            Err(e) => state.keys_problem = Some(e.to_string()),
         }
     }
 
