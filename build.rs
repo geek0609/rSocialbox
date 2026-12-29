@@ -9,12 +9,14 @@ use std::process::Command;
 fn main() {
     // SOCIALBOX_SCHEMAS builds against another checkout of the schemas, such as one with changes not yet committed
     println!("cargo:rerun-if-env-changed=SOCIALBOX_SCHEMAS");
-    let schemas = env::var_os("SOCIALBOX_SCHEMAS").map_or_else(|| PathBuf::from("capnp"), PathBuf::from);
+    let schemas =
+        env::var_os("SOCIALBOX_SCHEMAS").map_or_else(|| PathBuf::from("capnp"), PathBuf::from);
     let schemas = schemas.as_path();
 
-    if !schemas.join("core.capnp").is_file()
-    {
-        panic!("the schema submodule is missing: run `git submodule update --init` (capnp/ holds Socialbox-CapnProto)");
+    if !schemas.join("core.capnp").is_file() {
+        panic!(
+            "the schema submodule is missing: run `git submodule update --init` (capnp/ holds Socialbox-CapnProto)"
+        );
     }
 
     println!("cargo:rerun-if-changed={}", schemas.display());
@@ -25,7 +27,8 @@ fn main() {
 
     // The schemas in a fixed order, as the schema repository's Makefile compiles them
     let mut files = Vec::new();
-    collect(schemas, schemas, &mut files);files.sort();
+    collect(schemas, schemas, &mut files);
+    files.sort();
     let output = Command::new(&capnp)
         .current_dir(schemas)
         .args(["compile", "-o-", "-I", "."])
@@ -33,13 +36,16 @@ fn main() {
         .output()
         .unwrap_or_else(|e| panic!("cannot run `{capnp}` (install Cap'n Proto, e.g. `apt install capnproto libcapnp-dev`): {e}"));
 
-    if !output.status.success()
-    {
-        panic!("capnp failed to compile the schemas:\n{}", String::from_utf8_lossy(&output.stderr));
+    if !output.status.success() {
+        panic!(
+            "capnp failed to compile the schemas:\n{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
     }
 
     std::fs::write(out.join("schemas.bin"), output.stdout).expect("cannot write schemas.bin");
-    let include = include_dir().expect("cannot find Cap'n Proto's standard schemas (capnp/rpc.capnp); set CAPNP_INCLUDE");
+    let include = include_dir()
+        .expect("cannot find Cap'n Proto's standard schemas (capnp/rpc.capnp); set CAPNP_INCLUDE");
 
     capnpc::CompilerCommand::new()
         .capnp_executable(&capnp)
@@ -51,19 +57,17 @@ fn main() {
         .expect("capnp failed to compile rpc.capnp");
 }
 
-fn collect(root: &Path, dir: &Path, files: &mut Vec<String>)
-{
-    for entry in std::fs::read_dir(dir).expect("cannot read the schema directory")
-    {
+fn collect(root: &Path, dir: &Path, files: &mut Vec<String>) {
+    for entry in std::fs::read_dir(dir).expect("cannot read the schema directory") {
         let path = entry.unwrap().path();
-        if path.is_dir()
-        {
-            if path.file_name().is_some_and(|n| n != "build" && !n.to_string_lossy().starts_with('.'))
+        if path.is_dir() {
+            if path
+                .file_name()
+                .is_some_and(|n| n != "build" && !n.to_string_lossy().starts_with('.'))
             {
                 collect(root, &path, files);
             }
-        }
-        else if path.extension().is_some_and(|e| e == "capnp") {
+        } else if path.extension().is_some_and(|e| e == "capnp") {
             files.push(
                 path.strip_prefix(root)
                     .unwrap()
