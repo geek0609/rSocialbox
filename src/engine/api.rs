@@ -24,7 +24,7 @@ pub struct Response {
 }
 
 /// The key that seals the data directory: a random secret (from the system keychain, say) or a passphrase.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(tag = "@type", rename_all = "camelCase")]
 pub enum DeviceKey {
     /// The data directory is sealed under a random key the caller keeps.
@@ -37,6 +37,15 @@ pub enum DeviceKey {
         /// The passphrase the key derives from.
         passphrase: String,
     },
+}
+
+impl std::fmt::Debug for DeviceKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Secret { .. } => "DeviceKey::Secret(..)",
+            Self::Passphrase { .. } => "DeviceKey::Passphrase(..)",
+        })
+    }
 }
 
 /// How the engine reaches Socialbox servers. Kept, sealed, in the data directory.
@@ -116,7 +125,7 @@ pub enum AccountState {
 }
 
 /// A request to a client.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(tag = "@type", rename_all = "camelCase")]
 pub enum Request {
     /// Opens the data directory. Answered with [`Object::Ok`].
@@ -181,8 +190,31 @@ pub enum Request {
     Close,
 }
 
+impl std::fmt::Debug for Request {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // some carry a key, a passphrase or a code, so only the kind
+        f.write_str(match self {
+            Self::SetParameters(_) => "SetParameters(..)",
+            Self::ListAccounts => "ListAccounts",
+            Self::GetConnectionSettings => "GetConnectionSettings",
+            Self::SetConnectionSettings { .. } => "SetConnectionSettings(..)",
+            Self::ProbeAddress { .. } => "ProbeAddress(..)",
+            Self::UseAccount { .. } => "UseAccount(..)",
+            Self::SignIn { .. } => "SignIn(..)",
+            Self::NewRecoveryCode => "NewRecoveryCode",
+            Self::CreateAccount { .. } => "CreateAccount(..)",
+            Self::AnswerChallenge { .. } => "AnswerChallenge(..)",
+            Self::GetMe => "GetMe",
+            Self::ExportIdentity { .. } => "ExportIdentity(..)",
+            Self::LogOut => "LogOut",
+            Self::RemoveAccount { .. } => "RemoveAccount(..)",
+            Self::Close => "Close",
+        })
+    }
+}
+
 /// A result or an update.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(tag = "@type", rename_all = "camelCase")]
 pub enum Object {
     /// The request succeeded and has nothing to return.
@@ -243,6 +275,38 @@ pub enum Object {
         /// Whether it was accepted.
         accepted: bool,
     },
+}
+
+impl std::fmt::Debug for Object {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Ok => f.write_str("Ok"),
+            Self::Error { code, message } => f
+                .debug_struct("Error")
+                .field("code", code)
+                .field("message", message)
+                .finish(),
+            // the code opens the account, and a file may be its open key
+            Self::RecoveryCode { .. } => f.write_str("RecoveryCode(..)"),
+            Self::File { data } => write!(f, "File({} bytes)", data.len()),
+            Self::Accounts { accounts } => f.debug_tuple("Accounts").field(accounts).finish(),
+            Self::ConnectionSettings { settings } => {
+                f.debug_tuple("ConnectionSettings").field(settings).finish()
+            }
+            Self::AddressProbe { exists, .. } => f
+                .debug_struct("AddressProbe")
+                .field("exists", exists)
+                .finish_non_exhaustive(),
+            Self::Peer(peer) => f.debug_tuple("Peer").field(peer).finish(),
+            Self::UpdateAccountState { state } => {
+                f.debug_tuple("UpdateAccountState").field(state).finish()
+            }
+            Self::UpdateChallengeAnswered { accepted } => f
+                .debug_tuple("UpdateChallengeAnswered")
+                .field(accepted)
+                .finish(),
+        }
+    }
 }
 
 impl Object {
