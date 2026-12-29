@@ -210,7 +210,7 @@ impl Files<'_> {
             return Ok(true);
         };
         let _ = tokio::fs::remove_file(target).await;
-        if !matches!(e, Error::Io(_)) {
+        if !e.is_read_failure() {
             // a damaged copy is made again
             let _ = tokio::fs::remove_file(&copy).await;
             if let Some(kept) = self.client.inner.files.kept.locked().as_mut() {
