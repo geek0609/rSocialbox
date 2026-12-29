@@ -130,8 +130,7 @@ impl HostKeyStore for FileHostKeyStore {
 #[cfg(feature = "dns")]
 #[derive(Debug)]
 pub struct SystemDnsResolver {
-    plain: hickory_resolver::TokioResolver,
-    validating: hickory_resolver::TokioResolver,
+    nameserver: Option<String>,
 }
 
 #[cfg(feature = "dns")]
@@ -143,6 +142,16 @@ impl SystemDnsResolver {
     /// Fails with [`StandardError::ServerUnavailable`] when `nameserver` is not an address, or the system's resolver
     /// configuration cannot be read.
     pub fn new(nameserver: Option<&str>) -> Result<Self> {
+        let nameserver = nameserver.map(str::trim).filter(|n| !n.is_empty());
+        let dns = Self {
+            nameserver: nameserver.map(str::to_owned),
+        };
+        dns.resolver(false)?;
+        Ok(dns)
+    }
+
+    /// Set up for each lookup, as the system's name servers change with its network.
+    fn resolver(&self, validate: bool) -> Result<hickory_resolver::TokioResolver> {
         use hickory_resolver::config::{NameServerConfig, ResolverConfig};
         use hickory_resolver::net::runtime::TokioRuntimeProvider;
         let fail = |e: &dyn std::fmt::Display| {
@@ -151,31 +160,27 @@ impl SystemDnsResolver {
                 format!("failed to set up DNS: {e}"),
             )
         };
-        let builder = || -> Result<_> {
-            Ok(match nameserver.map(str::trim).filter(|n| !n.is_empty()) {
-                Some(ns) => {
-                    let address: std::net::SocketAddr = ns
-                        .parse()
-                        .or_else(|_| ns.parse::<std::net::IpAddr>().map(|ip| (ip, 53).into()))
-                        .map_err(|e| fail(&e))?;
-                    let mut server = NameServerConfig::udp_and_tcp(address.ip());
-                    for connection in &mut server.connections {
-                        connection.port = address.port();
-                    }
-                    hickory_resolver::Resolver::builder_with_config(
-                        ResolverConfig::from_name_servers(vec![server]),
-                        TokioRuntimeProvider::default(),
-                    )
+        let mut builder = match &self.nameserver {
+            Some(ns) => {
+                let address: std::net::SocketAddr = ns
+                    .parse()
+                    .or_else(|_| ns.parse::<std::net::IpAddr>().map(|ip| (ip, 53).into()))
+                    .map_err(|e| fail(&e))?;
+                let mut server = NameServerConfig::udp_and_tcp(address.ip());
+                for connection in &mut server.connections {
+                    connection.port = address.port();
                 }
-                None => hickory_resolver::Resolver::builder_tokio().map_err(|e| fail(&e))?,
-            })
+                hickory_resolver::Resolver::builder_with_config(
+                    ResolverConfig::from_name_servers(vec![server]),
+                    TokioRuntimeProvider::default(),
+                )
+            }
+            None => hickory_resolver::Resolver::builder_tokio().map_err(|e| fail(&e))?,
         };
-        let mut signed = builder()?;
-        signed.options_mut().validate = true;
-        Ok(Self {
-            plain: builder()?.build().map_err(|e| fail(&e))?,
-            validating: signed.build().map_err(|e| fail(&e))?,
-        })
+        if validate {
+            builder.options_mut().validate = true;
+        }
+        builder.build().map_err(|e| fail(&e))
     }
 }
 
@@ -183,7 +188,7 @@ impl SystemDnsResolver {
 impl DnsResolver for SystemDnsResolver {
     fn resolve_txt<'a>(&'a self, name: &'a str) -> BoxFuture<'a, Result<Vec<String>>> {
         Box::pin(async move {
-            let lookup = match self.plain.txt_lookup(format!("{name}.")).await {
+            let lookup = match self.resolver(false)?.txt_lookup(format!("{name}.")).await {
                 Ok(l) => l,
                 Err(e) if e.is_no_records_found() => return Ok(vec![]),
                 Err(e) => {
@@ -203,7 +208,8 @@ impl DnsResolver for SystemDnsResolver {
     ) -> BoxFuture<'a, Result<(Vec<String>, DnsSecurity)>> {
         use hickory_resolver::proto::{dnssec::Proof, rr::RecordType};
         Box::pin(async move {
-            if let Ok(lookup) = self.validating.txt_lookup(format!("{name}.")).await
+            let validating = self.resolver(true)?;
+            if let Ok(lookup) = validating.txt_lookup(format!("{name}.")).await
                 && !lookup.answers().is_empty()
             {
                 let every = |p: Proof| lookup.answers().iter().all(|r| r.proof == p);
@@ -216,13 +222,13 @@ impl DnsResolver for SystemDnsResolver {
             }
             // a record that does not hold is the domain's fault only when the root's own keys can be checked here
             let records = self.resolve_txt(name).await?;
-            let root = self.validating.lookup(".", RecordType::DNSKEY).await;
+            let root = validating.lookup(".", RecordType::DNSKEY).await;
             let checks = !records.is_empty()
                 && root.is_ok_and(|keys| {
                     !keys.answers().is_empty() && keys.answers().iter().all(|r| r.proof.is_secure())
                 })
                 && matches!(
-                    self.validating.txt_lookup(format!("{name}.")).await,
+                    validating.txt_lookup(format!("{name}.")).await,
                     Err(e) if is_bogus(&e)
                 );
             let security = if checks {
