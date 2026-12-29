@@ -235,13 +235,26 @@ impl Inbox<'_> {
                         None => self.open_entry(me, item).await,
                     };
                     if entry.message_key.is_some() {
-                        // what cannot be kept now stays on the server for the next time
-                        let Ok(file) = self.to_mail_file(&entry, attachments).await else {
-                            stopped = true;
-                            break;
-                        };
-                        sink(file)?;
-                        kept.push(entry.item);
+                        let mut file = self.to_mail_file(&entry, attachments).await;
+                        if attachments && matches!(file, Err(Error::Cryptography(_))) {
+                            // the message is kept without attachments that do not open
+                            file = self.to_mail_file(&entry, false).await;
+                        }
+                        match file {
+                            Ok(file) => {
+                                sink(file)?;
+                                kept.push(entry.item);
+                            }
+                            // it never opens, so waiting for it would keep all mail after it from being archived
+                            Err(e @ Error::Cryptography(_)) => {
+                                tracing::warn!("a message cannot be archived: {e}");
+                            }
+                            // what cannot be kept now stays on the server for the next time
+                            Err(_) => {
+                                stopped = true;
+                                break;
+                            }
+                        }
                     }
                 }
                 position = modseq;
