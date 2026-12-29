@@ -10,10 +10,12 @@
 //! - [`crypto`]: typed keys, ML-DSA-65 signatures, the `x25519-mlkem768` KEM, seals and the transparency log.
 //! - [`objects`]: every protocol object, with its signing and checks.
 //! - [`verify`]: replaying and checking account, space and relationship logs.
+//! - [`files`]: sealed `SBOX` files (identity, session and bot keys), archives and portable files.
 
 pub mod crypto;
 pub mod encoding;
 pub mod error;
+pub mod files;
 mod locks;
 pub mod objects;
 pub mod protocol;
