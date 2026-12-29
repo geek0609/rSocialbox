@@ -19,6 +19,7 @@ pub mod files;
 mod locks;
 pub mod objects;
 pub mod protocol;
+mod rpc;
 pub mod session;
 pub mod verify;
 
