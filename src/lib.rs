@@ -21,6 +21,7 @@ pub mod objects;
 pub mod protocol;
 mod rpc;
 pub mod session;
+pub mod transport;
 pub mod verify;
 
 /// A boxed, sendable future (used by the handler traits).
