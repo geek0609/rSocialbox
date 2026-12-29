@@ -51,7 +51,8 @@ pub use chats::{
 };
 pub use contacts::{ContactGroup, Contacts, PeerCache, PeerCacheEntry};
 pub use files::{
-    ChunkStore, DataTransferClient, FileStream, Files, Folder, FolderTree, Reconciliation, TransferProgress,
+    ChunkStore, DataTransferClient, FileStream, Files, Folder, FolderTree, Reconciliation,
+    TransferProgress,
 };
 pub use host::Host;
 pub use inbox::Inbox;
@@ -278,6 +279,8 @@ impl SocialboxClient {
         let attached = history.is_some();
         *self.inner.history.locked() = history;
         if attached {
+            // the new directory holds none of the own log yet
+            self.inner.own.locked().kept = None;
             self.resend_outbox_later();
         }
     }
