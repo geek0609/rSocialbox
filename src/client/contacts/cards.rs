@@ -85,8 +85,8 @@ impl<'a> Contacts<'a> {
     ///
     /// Fails when the account's sync store cannot be read.
     pub async fn current_address(&self, address: &PeerAddress) -> Result<PeerAddress> {
-        // an anonymous session knows no histories, so every address is where it says
-        let Some(me) = self.client.address() else {
+        // anonymous and host sessions know no histories, so every address is where it says
+        let Some(me) = self.client.address().filter(|a| !a.is_host()) else {
             return Ok(address.clone());
         };
         if me != address && self.client.own_log().iter().any(|e| &e.address == address) {

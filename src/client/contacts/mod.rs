@@ -148,7 +148,7 @@ impl<'a> Contacts<'a> {
     ///
     /// Fails when the account's sync store cannot be read.
     pub async fn get(&self, address: &PeerAddress) -> Result<Option<Contact>> {
-        if self.client.address().is_none() {
+        if self.client.address().is_none_or(PeerAddress::is_host) {
             return Ok(None);
         }
         self.client
