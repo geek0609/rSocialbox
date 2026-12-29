@@ -380,6 +380,12 @@ impl SocialboxBot {
             .await
     }
 
+    /// Follows group chats and boards the bot just joined, rather than on the next round. What happens in them is handed
+    /// over from here on.
+    pub fn refresh(&self) {
+        self.runtime.joined.notify_one();
+    }
+
     /// Stops the bot and closes its connection.
     pub async fn close(&self) {
         self.task.abort();
