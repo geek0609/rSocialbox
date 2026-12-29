@@ -14,6 +14,7 @@ use crate::locks::Lock;
 use crate::protocol::now_ms;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 use std::sync::Mutex;
 use uuid::Uuid;
 
@@ -102,28 +103,37 @@ impl SocialboxClient {
             .unwrap_or_default()
     }
 
-    /// Sends the waiting calls again, oldest first; returns how many were answered. It stops at the first one whose
-    /// server is still out of reach, so the rest keep their order.
+    /// Sends the waiting calls again, oldest first; returns how many were answered. The calls to a server that is still
+    /// out of reach stay, so they keep their order.
     ///
     /// # Errors
     ///
-    /// Fails when the outbox cannot be read or written; a call refused again stays waiting.
+    /// Fails with the first server's error that is still out of reach, once the calls to the others were sent.
     pub async fn resend_outbox(&self) -> Result<usize> {
         let mut answered = 0;
+        let mut unreachable = HashSet::new();
+        let mut failure = None;
         for entry in self.outbox() {
-            let target = self.for_domain(&entry.domain).await?;
-            match target
-                .call::<Value>(&entry.method, entry.params.clone())
-                .await
-            {
-                Err(e) if e.is_transport_failure() => return Err(e),
-                _ => {
-                    self.outbox_update(|entries| entries.retain(|e| e.id != entry.id));
-                    answered += 1;
-                }
+            if unreachable.contains(&entry.domain) {
+                continue;
+            }
+            let failed = match self.for_domain(&entry.domain).await {
+                Ok(target) => target
+                    .call::<Value>(&entry.method, entry.params.clone())
+                    .await
+                    .err()
+                    .filter(Error::is_transport_failure),
+                Err(e) => Some(e),
+            };
+            if let Some(e) = failed {
+                unreachable.insert(entry.domain);
+                failure.get_or_insert(e);
+            } else {
+                self.outbox_update(|entries| entries.retain(|e| e.id != entry.id));
+                answered += 1;
             }
         }
-        Ok(answered)
+        failure.map_or(Ok(answered), Err)
     }
 
     /// Changes the outbox; false when there is no unlocked history to keep it in, or it cannot be read.
