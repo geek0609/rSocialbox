@@ -328,6 +328,18 @@ fn a_bootstrap_starts_over() {
 }
 
 #[test]
+fn a_late_answer_is_finished_without_another_call() {
+    let client = RpcState::client();
+    let late = envelope(1, |_, m| {
+        let mut answer = m.init_return();
+        answer.set_answer_id(7);
+        answer.init_results();
+    });
+    assert!(client.receive(&late, MAX).unwrap().queued);
+    assert!(client.flush().is_some());
+}
+
+#[test]
 fn envelopes_stay_within_the_budget() {
     let server = RpcState::server(3000);
     server.offer(vec![interface::CORE]);

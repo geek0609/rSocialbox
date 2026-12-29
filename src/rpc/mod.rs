@@ -596,12 +596,15 @@ impl RpcState {
                     "the session's RPC was aborted",
                 ));
             }
+            let waiting = inner.calls.len();
             for m in list.iter() {
                 inner.on_message(m, &mut received)?;
                 if inner.replies.len() > MAX_OUTBOX {
                     return Err(bad_request("too many messages waiting"));
                 }
             }
+            // a Finish waits behind this side's calls
+            received.queued |= inner.calls.len() > waiting;
             Ok(received)
         });
         if let Err(e) = &received {

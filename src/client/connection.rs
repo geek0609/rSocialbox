@@ -369,6 +369,8 @@ impl SocialboxClient {
                     ),
                     None => match state.blocker() {
                         Some(blocker) => (None, Some(blocker)),
+                        // the answer the calls waited for came in between
+                        None if state.has_queued() => continue,
                         None => return Ok(()),
                     },
                 }
