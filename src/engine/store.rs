@@ -46,7 +46,8 @@ impl Store {
         };
         std::fs::create_dir_all(directory)?;
         let path = directory.join(REGISTRY);
-        let registry = if path.is_file() {
+        let exists = path.is_file();
+        let registry = if exists {
             let file = SocialboxFile::from_bytes(&std::fs::read(&path)?, Some(&key))
                 .map_err(|_| Error::invalid("the device key doesn't open this data directory"))?;
             file.require(REGISTRY_MIME)?.object()?
@@ -58,7 +59,9 @@ impl Store {
             key,
             registry: Mutex::new(registry),
         };
-        store.save(&store.registry.locked())?;
+        if !exists {
+            store.save(&store.registry.locked())?;
+        }
         Ok(store)
     }
 
