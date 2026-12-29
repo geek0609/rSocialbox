@@ -33,6 +33,13 @@ pub(crate) fn arrival_id(envelope: &ChatEnvelope) -> String {
 }
 
 impl DirectPosition {
+    /// Gives up on events held for too long.
+    fn expire(&mut self) {
+        let now = now_ms();
+        self.unopened
+            .retain(|_, held| now - held.since <= UNOPENED_HOLD);
+    }
+
     /// Holds an event for later, as long as there is room.
     fn hold(&mut self, event: KeptDirectEvent, tried: usize, generation: i64) {
         if self.unopened.len() < MAX_UNOPENED {
@@ -58,6 +65,7 @@ impl Chats<'_> {
         let mut position = self.state().direct.lock().await;
         let limit = constant::MAX_PAGE;
         let mut applied = self.retry_unopened(&mut position).await?;
+        position.expire();
         loop {
             let cursor = [UpdateCursor::of(stream::DIRECT, Some(position.cursor))];
             let batch = self
@@ -176,16 +184,13 @@ impl Chats<'_> {
         position: &mut DirectPosition,
         envelopes: &[ChatEnvelope],
     ) -> Result<i64> {
-        let now = now_ms();
         for envelope in envelopes {
             let chat = self.get_direct(&envelope.chat_uuid).await?;
             if chat.is_none_or(|c| c.key(envelope.epoch).is_none()) {
                 position.hold(KeptDirectEvent::sealed(envelope.clone()), 0, 0);
             }
         }
-        position
-            .unopened
-            .retain(|_, held| now - held.since <= UNOPENED_HOLD);
+        position.expire();
         let mut ackable = match position.unopened.keys().next() {
             Some(first) => position.cursor.min(first - 1),
             None => position.cursor,
@@ -213,14 +218,25 @@ impl Chats<'_> {
                 held.event.event.is_some() || chat.candidates(envelope.epoch).len() > held.tried
             };
             if opens {
-                position.unopened.remove(&seq);
-                ready.push(held.event);
+                ready.push((seq, held));
             }
         }
-        if ready.is_empty() {
-            return Ok(vec![]);
+        let mut applied = Vec::new();
+        for (seq, held) in ready {
+            // it stays held until it was applied, so a failure or a dropped future does not lose it
+            let mut again = DirectPosition {
+                acked: position.acked,
+                ..Default::default()
+            };
+            let events = vec![held.event];
+            applied.extend(self.apply_envelopes(events, &mut again, true).await?);
+            position.unopened.remove(&seq);
+            if let Some(kept) = again.unopened.remove(&seq) {
+                let since = held.since;
+                position.unopened.insert(seq, Unopened { since, ..kept });
+            }
         }
-        self.apply_envelopes(ready, position, true).await
+        Ok(applied)
     }
 
     /// Whether this session holds a key generation, asking for the newest keys when it does not yet.
