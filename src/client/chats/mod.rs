@@ -66,6 +66,8 @@ struct PublicLog {
     state: ChatState,
     /// Each entry's hash and service message, by `seq`.
     entries: HashMap<i64, (Vec<u8>, Option<ChatServiceMessage>)>,
+    /// The `seq` this account pinned. Before the log reached it, nothing tells the entries from a rewritten log's.
+    pinned: i64,
 }
 
 impl PublicLog {
@@ -73,6 +75,7 @@ impl PublicLog {
         Self {
             state: ChatState::empty(chat),
             entries: HashMap::new(),
+            pinned: -1,
         }
     }
 }
@@ -273,13 +276,16 @@ impl<'a> Chats<'a> {
             .or_insert_with(|| Arc::new(Mutex::new(PublicLog::new(chat))))
             .clone();
         let mut log = log.lock().await;
-        if log.state.seq < entry.seq {
+        if log.state.seq < entry.seq.max(log.pinned) {
             // entries verified before a failure still count
             if let Err(e) = self.replay_public(chat, &mut log).await
                 && e.is_transport_failure()
             {
                 return Err(e);
             }
+        }
+        if log.state.seq < log.pinned {
+            return Ok(None);
         }
         Ok(log
             .entries
@@ -367,6 +373,7 @@ impl<'a> Chats<'a> {
     async fn replay_public(&self, chat: &SpaceAddress, log: &mut PublicLog) -> Result<ChatState> {
         let subscription = self.subscription(chat).await?;
         let pin = subscription.as_ref().and_then(|s| s.log_head.clone());
+        log.pinned = pin.as_ref().map_or(-1, |p| p.seq);
         let mut checked = LogCheck::new(self, chat, pin);
         loop {
             let page = self.public_log(chat, log.state.seq).await?;
@@ -377,10 +384,10 @@ impl<'a> Chats<'a> {
             for entry in page {
                 checked.check_signer(&entry).await?;
                 let state = log.state.apply(&entry)?;
+                checked.check_head(state.head())?;
                 let says = ChatServiceMessage::of(&entry, &log.state);
                 log.entries.insert(entry.seq, (entry.hash().to_vec(), says));
                 log.state = state;
-                checked.check_head(log.state.head())?;
             }
         }
     }
