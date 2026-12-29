@@ -354,9 +354,11 @@ impl SocialboxClient {
             .replay_at(peer.clone(), empty, Some(&mut page), session_key)
             .await?;
         require_held(&state, peer)?;
+        // the server of an address the account left commits to nothing after the move
+        let at = state.address().clone();
         let state = Box::pin(
             self.transparency()
-                .check(peer, state, session_key, Some(&mut page)),
+                .check(&at, state, session_key, Some(&mut page)),
         )
         .await?;
         require_held(&state, peer)?;
@@ -413,22 +415,17 @@ impl SocialboxClient {
     ///
     /// Fails as [`Self::resolve_account_state`] does.
     pub async fn author_proof(&self, peer: &PeerAddress) -> Result<AuthorProof> {
-        let mut state = AccountState::empty(peer.clone());
-        let mut entries = Vec::new();
-        loop {
-            let page = self.get_account_log(peer, state.seq()).await?;
-            if page.is_empty() {
-                break;
-            }
-            state.apply_all(&page)?;
-            entries.extend(page);
-        }
+        let mut page = AccountLogPage::default();
+        let empty = AccountState::empty(peer.clone());
+        let state = self
+            .replay_at(peer.clone(), empty, Some(&mut page), None)
+            .await?;
         if self.inner.address.as_ref() != Some(peer) {
             self.contacts().observe(&state).await?;
         }
         Ok(AuthorProof {
             address: peer.clone(),
-            entries,
+            entries: page.entries,
         })
     }
 
@@ -446,24 +443,24 @@ impl SocialboxClient {
             seq: 0,
             hash: Bytes(m.hash.to_vec()),
         });
+        let mut at = peer.clone();
         let mut state = AccountState::empty(peer.clone());
         let mut kept = AccountLogPage::default();
         loop {
-            let pass = self.reach_for(peer).await.0;
+            let pass = self.reach_for(&at).await.0;
             let page = self
-                .log_page(peer, state.seq(), pass, genesis.clone(), None)
+                .log_page(&at, state.seq(), pass, genesis.clone(), None)
                 .await?;
             if page.entries.is_empty() {
                 break;
             }
             state.apply_all(&page.entries)?;
             kept.entries.extend(page.entries);
+            if state.is_known_address(&at) {
+                at = state.address().clone();
+            }
         }
-        Box::pin(
-            self.transparency()
-                .check(peer, state, None, Some(&mut kept)),
-        )
-        .await?;
+        Box::pin(self.transparency().check(&at, state, None, Some(&mut kept))).await?;
         Ok(AuthorProof {
             address: peer.clone(),
             entries: kept.entries,
