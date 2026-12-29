@@ -11,6 +11,7 @@ use crate::objects::{
 };
 use crate::params;
 use crate::protocol::method;
+use std::path::Path;
 use uuid::Uuid;
 
 impl<'a> Chats<'a> {
@@ -97,6 +98,40 @@ impl<'a> Chats<'a> {
             .await?
             .files()
             .upload_to_container_as(data, name, content_type, media, &container, None)
+            .await
+    }
+
+    /// Uploads a file of any size from a path, as [`Self::upload_file_as`] does with bytes.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the source cannot be read, or as [`Self::upload_file`] does.
+    pub async fn upload_file_from(
+        &self,
+        chat: &SpaceAddress,
+        source: &Path,
+        name: &str,
+        content_type: &str,
+        media: Option<MediaType>,
+    ) -> Result<FileReference> {
+        let container = chat.to_string();
+        let (origin, proof) = if chat.is_private() {
+            let session = self.private_session(chat).await?;
+            let proof = session.container_proof(method::FILES_CREATE).await?;
+            (session.client().await?, Some(proof))
+        } else {
+            (self.origin(chat).await?, None)
+        };
+        let files = origin.files();
+        files
+            .upload_file_to_container(
+                source,
+                name,
+                content_type,
+                media,
+                &container,
+                proof.as_deref(),
+            )
             .await
     }
 
@@ -227,10 +262,12 @@ impl<'a> Chats<'a> {
         match chat.filter(|c| c.is_private()) {
             None => self.client.files().save_copy(reference, folder_uuid).await,
             Some(chat) => {
-                let data = self.download_file(Some(chat), reference).await?;
+                let session = self.private_session(chat).await?;
+                let prover = session.container_prover(method::FILES_OPEN);
+                let origin = session.client().await?;
                 self.client
                     .files()
-                    .upload_bytes(&data, &reference.name, &reference.content_type, folder_uuid)
+                    .save_copy_from(Some((origin, prover)), reference, folder_uuid)
                     .await
             }
         }
@@ -260,11 +297,35 @@ impl<'a> Chats<'a> {
             .await
     }
 
-    /// Downloads a chat's file.
+    /// Downloads a chat's file of any size to a path.
     ///
     /// # Errors
     ///
     /// Fails when the file cannot be fetched, opened or written to `target`.
+    pub async fn download_file_to(
+        &self,
+        chat: Option<&SpaceAddress>,
+        reference: &FileReference,
+        target: &Path,
+    ) -> Result<()> {
+        let Some(chat) = chat.filter(|c| c.is_private()) else {
+            return self.client.files().download(reference, target).await;
+        };
+        let session = self.private_session(chat).await?;
+        let prover = session.container_prover(method::FILES_OPEN);
+        session
+            .client()
+            .await?
+            .files()
+            .download_here(reference, target, Some(&prover))
+            .await
+    }
+
+    /// Downloads a chat's file of at most 64 MiB into memory.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the file is larger than 64 MiB, or cannot be fetched or opened.
     pub async fn download_file(
         &self,
         chat: Option<&SpaceAddress>,

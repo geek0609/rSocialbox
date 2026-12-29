@@ -145,6 +145,56 @@ impl<'a> Files<'a> {
         let size = data.len() as i64;
         let chunk = fc::choose_chunk_size(size, media)?;
         let digest = fc::digest(data, chunk)?;
+        let shape = (size, chunk, digest);
+        self.upload_into(
+            Source::Bytes(data),
+            shape,
+            name,
+            content_type,
+            container,
+            proof,
+        )
+        .await
+    }
+
+    /// Uploads a file from a path into a container, as [`Self::upload_to_container_as`] does with bytes.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the source cannot be read, the proof is refused, or a call or chunk upload fails.
+    pub async fn upload_file_to_container(
+        &self,
+        source: &Path,
+        name: &str,
+        content_type: &str,
+        media: Option<MediaType>,
+        container: &str,
+        proof: Option<&[u8]>,
+    ) -> Result<FileReference> {
+        let size = tokio::fs::metadata(source).await?.len() as i64;
+        let chunk = fc::choose_chunk_size(size, media)?;
+        let shape = (size, chunk, digest_file(source, chunk).await?);
+        self.upload_into(
+            Source::Path(source),
+            shape,
+            name,
+            content_type,
+            container,
+            proof,
+        )
+        .await
+    }
+
+    /// Uploads a source of a size, chunk size and digest into a container.
+    async fn upload_into(
+        &self,
+        source: Source<'_>,
+        (size, chunk, digest): (i64, i64, fc::Digest),
+        name: &str,
+        content_type: &str,
+        container: &str,
+        proof: Option<&[u8]>,
+    ) -> Result<FileReference> {
         let upload = self
             .create(
                 chunk,
@@ -169,7 +219,7 @@ impl<'a> Files<'a> {
             chunk,
             digest.hash,
         );
-        self.transfer_chunks(&reference, Source::Bytes(data), digest.last, upload)
+        self.transfer_chunks(&reference, source, digest.last, upload)
             .await?;
         self.complete(&reference.file_uuid).await?;
         Ok(reference)

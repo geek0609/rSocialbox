@@ -332,15 +332,10 @@ impl<'a> Boards<'a> {
         }
         let session = self.private_session(board).await?;
         let prover = session.container_prover(method::FILES_OPEN);
-        let data = session
-            .client()
-            .await?
-            .files()
-            .download_bytes_here(reference, Some(&prover))
-            .await?;
+        let origin = session.client().await?;
         self.client
             .files()
-            .upload_bytes(&data, &reference.name, &reference.content_type, folder_uuid)
+            .save_copy_from(Some((origin, prover)), reference, folder_uuid)
             .await
     }
 }

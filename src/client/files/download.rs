@@ -4,6 +4,7 @@ use super::{
     ContainerProver, DataTransferClient, Files, MAX_IN_MEMORY, Ticket, blocking, require_shape,
     run_parallel,
 };
+use crate::SocialboxClient;
 use crate::client::inbox::MailDraft;
 use crate::crypto::files as fc;
 use crate::error::{Error, Result, StandardError};
@@ -172,9 +173,19 @@ impl<'a> Files<'a> {
     ///
     /// # Errors
     ///
-    /// Fails as [`Self::download_bytes`] and [`Self::upload_bytes`] do.
+    /// Fails as [`Self::download`] and [`Self::upload`] do.
     pub async fn save_copy(
         &self,
+        reference: &FileReference,
+        folder_uuid: Option<Uuid>,
+    ) -> Result<FileEntry> {
+        self.save_copy_from(None, reference, folder_uuid).await
+    }
+
+    /// [`Self::save_copy`] from a private space's origin, or from whichever server holds the file.
+    pub(crate) async fn save_copy_from(
+        &self,
+        origin: Option<(SocialboxClient, ContainerProver)>,
         reference: &FileReference,
         folder_uuid: Option<Uuid>,
     ) -> Result<FileEntry> {
@@ -183,7 +194,13 @@ impl<'a> Files<'a> {
         tokio::fs::create_dir_all(&directory).await?;
         let copy = directory.join("file");
         let result = async {
-            self.download(reference, &copy).await?;
+            match &origin {
+                Some((origin, prover)) => {
+                    let files = origin.files();
+                    files.download_here(reference, &copy, Some(prover)).await?;
+                }
+                None => self.download(reference, &copy).await?,
+            }
             self.upload(&copy, &reference.name, &reference.content_type, folder_uuid)
                 .await
         }
