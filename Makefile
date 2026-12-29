@@ -3,7 +3,7 @@ CARGO ?= cargo
 DNS_MOCKS ?= $(CURDIR)/tests/servers/dns-mocks.txt
 COMPOSE := docker compose -f tests/servers/docker-compose.yml
 
-.PHONY: build test integration check clippy doc fmt clean docker-up docker-down docker-logs
+.PHONY: build test integration check clippy doc docs fmt clean docker-up docker-down docker-logs
 
 build:
 	$(CARGO) build
@@ -23,6 +23,13 @@ clippy:
 
 doc:
 	$(CARGO) doc --no-deps
+
+# Builds the documentation as a website, in target/doc and as target/rsocialbox-docs.zip
+docs:
+	RUSTDOCFLAGS="-D warnings" $(CARGO) doc --no-deps --locked
+	echo '<meta http-equiv="refresh" content="0; url=rsocialbox/index.html">' > target/doc/index.html
+	rm -f target/rsocialbox-docs.zip
+	cd target/doc && zip -qr ../rsocialbox-docs.zip . -x .lock
 
 fmt:
 	$(CARGO) fmt
