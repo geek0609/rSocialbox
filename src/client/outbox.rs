@@ -34,9 +34,30 @@ pub struct OutboxEntry {
     /// The method called.
     pub method: String,
     /// Its parameters, with their final identifiers.
+    #[serde(rename = "parameters", with = "packed")]
     pub params: Value,
     /// When it was first sent.
     pub created: i64,
+}
+
+/// Parameters as the `MessagePack` bytes the outbox holds them in.
+mod packed {
+    use crate::encoding::{Bytes, Encoding, Value, decode, encode};
+    use serde::{Deserialize, Deserializer, Serialize, Serializer, de, ser};
+
+    pub(super) fn serialize<S: Serializer>(
+        params: &Value,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        Bytes(encode(Encoding::Msgpack, params).map_err(ser::Error::custom)?).serialize(serializer)
+    }
+
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Value, D::Error> {
+        let packed = Bytes::deserialize(deserializer)?;
+        decode(Encoding::Msgpack, &packed.0).map_err(de::Error::custom)
+    }
 }
 
 impl SocialboxClient {
@@ -118,5 +139,26 @@ impl SocialboxClient {
         let mut entries: Vec<OutboxEntry> = stored.unwrap_or_default();
         change(&mut entries);
         history.save_state(OUTBOX, &entries).is_ok()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::encoding::{from_value, map, map_get, to_value};
+
+    #[test]
+    fn entries_hold_their_parameters_packed() {
+        let entry = OutboxEntry {
+            id: Uuid::nil(),
+            domain: "coffee.com".into(),
+            method: "inboxSend".into(),
+            params: map([("deliveries", Value::Array(vec![1.into()]))]),
+            created: 5,
+        };
+        let stored = to_value(&entry).unwrap();
+        assert!(map_get(&stored, "parameters").unwrap().is_bin());
+        let read: OutboxEntry = from_value(stored).unwrap();
+        assert_eq!(read.params, entry.params);
     }
 }
