@@ -234,7 +234,7 @@ The Cap'n Proto schemas come from the `capnp` git submodule (the `Socialbox-Capn
 
 ```sh
 git submodule update --init
-sudo apt install capnproto
+sudo apt install capnproto libcapnp-dev
 ```
 
 To build against another checkout of the schemas, name its folder in `SOCIALBOX_SCHEMAS`.
