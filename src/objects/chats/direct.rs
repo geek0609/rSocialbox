@@ -23,7 +23,7 @@ pub struct DirectChatInfo {
 }
 
 /// One key of a direct chat.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DirectKey {
     /// The epoch, from 1.
     pub epoch: i64,
@@ -32,6 +32,15 @@ pub struct DirectKey {
     /// When this account's devices took the key, 0 when unknown (records written before it was kept).
     #[serde(default)]
     pub taken: i64,
+}
+
+impl std::fmt::Debug for DirectKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DirectKey")
+            .field("epoch", &self.epoch)
+            .field("taken", &self.taken)
+            .finish_non_exhaustive()
+    }
 }
 
 /// A direct chat, kept in the `chats.direct` sync collection.

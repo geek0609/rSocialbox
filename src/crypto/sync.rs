@@ -21,12 +21,18 @@ pub const MAX_HEADS_LENGTH: usize = 65_536;
 pub type SyncHeads = BTreeMap<String, i64>;
 
 /// A generation's two secrets. The root secret unwinds to older ones, the vault secret, whose keys open mail, does not.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Secrets {
     /// The root secret.
     pub root: Vec<u8>,
     /// The vault secret.
     pub vault: Vec<u8>,
+}
+
+impl std::fmt::Debug for Secrets {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Secrets").finish_non_exhaustive()
+    }
 }
 
 impl Secrets {

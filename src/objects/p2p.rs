@@ -188,7 +188,7 @@ pub struct P2pMediaState {
 }
 
 /// A sender's `SFrame` key.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct P2pSframeKey {
     /// The SFrame key id.
     #[serde(default)]
@@ -196,6 +196,14 @@ pub struct P2pSframeKey {
     /// The base key.
     #[serde(default)]
     pub key: Bytes,
+}
+
+impl std::fmt::Debug for P2pSframeKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("P2pSframeKey")
+            .field("key_id", &self.key_id)
+            .finish_non_exhaustive()
+    }
 }
 
 impl P2pSframeKey {
@@ -595,7 +603,7 @@ pub struct P2pCall {
 
 /// A STUN or TURN server and its credentials.
 #[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct IceServer {
     /// The server's `stun:`, `stuns:`, `turn:` or `turns:` URLs.
     #[serde(default)]
@@ -607,6 +615,15 @@ pub struct IceServer {
     /// When the credential expires (ms).
     #[serde(default)]
     pub expires: i64,
+}
+
+impl std::fmt::Debug for IceServer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("IceServer")
+            .field("urls", &self.urls)
+            .field("expires", &self.expires)
+            .finish_non_exhaustive()
+    }
 }
 
 impl IceServer {

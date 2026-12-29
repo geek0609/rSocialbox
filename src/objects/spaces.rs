@@ -217,7 +217,7 @@ pub struct SpaceProof {
 
 /// A private space's secrets of one epoch.
 #[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SpaceSecrets {
     /// The epoch, from 1.
     pub epoch: i64,
@@ -225,6 +225,14 @@ pub struct SpaceSecrets {
     pub member: Bytes,
     /// Admin secret (administrators only).
     pub admin: Option<Bytes>,
+}
+
+impl std::fmt::Debug for SpaceSecrets {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SpaceSecrets")
+            .field("epoch", &self.epoch)
+            .finish_non_exhaustive()
+    }
 }
 
 /// A record sealed in a private space.
@@ -661,6 +669,16 @@ pub const MAX_KEY_TAGS: usize = 64;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn secrets_are_not_printed() {
+        let secrets = SpaceSecrets {
+            epoch: 3,
+            member: Bytes(vec![7; 32]),
+            admin: Some(Bytes(vec![8; 32])),
+        };
+        assert_eq!(format!("{secrets:?}"), "SpaceSecrets { epoch: 3, .. }");
+    }
 
     #[test]
     fn properties_keep_their_order_and_signed_form() {

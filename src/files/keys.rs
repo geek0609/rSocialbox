@@ -171,7 +171,6 @@ pub enum AuthKey {
 
 impl std::fmt::Debug for AuthKey {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        // a bot's key prints its secrets, so only the address
         write!(f, "AuthKey[{}]", self.address())
     }
 }

@@ -243,7 +243,7 @@ pub mod stream {
 }
 
 /// A proxy ticket (`proxyOpen`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProxyTicket {
     /// 32 random bytes.
     pub ticket: Bytes,
@@ -254,6 +254,15 @@ pub struct ProxyTicket {
     /// Fingerprints of the target's host keys as the home server found them.
     #[serde(default)]
     pub keys: Vec<Bytes>,
+}
+
+impl std::fmt::Debug for ProxyTicket {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ProxyTicket")
+            .field("domain", &self.domain)
+            .field("expires", &self.expires)
+            .finish_non_exhaustive()
+    }
 }
 
 /// An identity of another network that content speaks for, such as `alice@gmail.com`, `@john` or a phone number. The

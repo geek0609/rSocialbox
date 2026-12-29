@@ -104,7 +104,7 @@ pub struct ChatInfo {
 
 /// A chat invitation, mailed in a `chats.invite` message.
 #[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ChatInvite {
     /// What kind of chat it is.
     #[serde(rename = "type")]
@@ -139,6 +139,20 @@ pub struct ChatInvite {
     /// The administrator permissions offered with the administrator role. They are only shown, because the signed `invite` entry in the chat's log is what applies them, and members check it.
     #[serde(default)]
     pub permissions: Vec<SpacePermission>,
+}
+
+impl std::fmt::Debug for ChatInvite {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ChatInvite")
+            .field("kind", &self.kind)
+            .field("chat", &self.chat)
+            .field("chat_uuid", &self.chat_uuid)
+            .field("epoch", &self.epoch)
+            .field("secrets", &self.secrets)
+            .field("role", &self.role)
+            .field("inviter", &self.inviter)
+            .finish_non_exhaustive()
+    }
 }
 
 /// What a live chat subscription delivered.
@@ -311,7 +325,7 @@ pub struct ChatRecord {
 
 /// A joined group chat, kept in the `chats.subscriptions` sync collection.
 #[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ChatSubscription {
     /// The chat.
     pub chat: SpaceAddress,
@@ -327,6 +341,17 @@ pub struct ChatSubscription {
     pub secrets: Vec<SpaceSecrets>,
     /// A private chat's owner secret, held only while this account owns it.
     pub owner_secret: Option<Bytes>,
+}
+
+impl std::fmt::Debug for ChatSubscription {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ChatSubscription")
+            .field("chat", &self.chat)
+            .field("added", &self.added)
+            .field("log_head", &self.log_head)
+            .field("secrets", &self.secrets)
+            .finish_non_exhaustive()
+    }
 }
 
 /// A typing notice, signed by the typist's session and sealed in a signal.

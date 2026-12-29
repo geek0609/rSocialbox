@@ -122,7 +122,7 @@ pub struct BotInfo {
 
 /// A bot's key file contents: the session keys a bot program signs in with.
 #[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BotKey {
     /// The bot.
     pub address: PeerAddress,
@@ -137,6 +137,15 @@ pub struct BotKey {
     pub log_head: Option<AccountLogHead>,
     /// When it was created, in milliseconds since the Unix epoch.
     pub created: i64,
+}
+
+impl std::fmt::Debug for BotKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("BotKey")
+            .field("address", &self.address)
+            .field("created", &self.created)
+            .finish_non_exhaustive()
+    }
 }
 
 /// The answer of `botsCreate`.

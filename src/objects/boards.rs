@@ -791,7 +791,7 @@ pub struct BoardInfo {
 
 /// A private board invitation, mailed in a `boards.invite` message.
 #[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BoardInvite {
     /// The board.
     pub board: SpaceAddress,
@@ -812,6 +812,16 @@ pub struct BoardInvite {
     /// The administrator permissions offered with the administrator role. They are only shown, because the signed `invite` entry in the board's log is what applies them, and members check it.
     #[serde(default)]
     pub permissions: Vec<SpacePermission>,
+}
+
+impl std::fmt::Debug for BoardInvite {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("BoardInvite")
+            .field("board", &self.board)
+            .field("secrets", &self.secrets)
+            .field("role", &self.role)
+            .finish_non_exhaustive()
+    }
 }
 
 /// A notice that someone answered or mentioned an item.
@@ -851,7 +861,7 @@ pub struct BoardRecord {
 
 /// A followed board, kept in the `boards.subscriptions` sync collection.
 #[skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BoardSubscription {
     /// The board.
     pub board: SpaceAddress,
@@ -870,6 +880,18 @@ pub struct BoardSubscription {
     pub secrets: Vec<SpaceSecrets>,
     /// A private board's owner secret, held only while this account owns the board; `None` otherwise.
     pub owner_secret: Option<Bytes>,
+}
+
+impl std::fmt::Debug for BoardSubscription {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("BoardSubscription")
+            .field("board", &self.board)
+            .field("kind", &self.kind)
+            .field("added", &self.added)
+            .field("log_head", &self.log_head)
+            .field("secrets", &self.secrets)
+            .finish_non_exhaustive()
+    }
 }
 
 /// A board's state, replayed from its log.

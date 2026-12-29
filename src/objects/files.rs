@@ -126,7 +126,7 @@ pub enum TransferMode {
 }
 
 /// A bulk-data transfer ticket.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Transfer {
     /// 32 random bytes that requests prove and never carry.
     pub ticket: Bytes,
@@ -134,6 +134,15 @@ pub struct Transfer {
     pub mode: TransferMode,
     /// When it expires, in milliseconds since the Unix epoch.
     pub expires: i64,
+}
+
+impl std::fmt::Debug for Transfer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Transfer")
+            .field("mode", &self.mode)
+            .field("expires", &self.expires)
+            .finish_non_exhaustive()
+    }
 }
 
 /// What the server knows of a stored file.
