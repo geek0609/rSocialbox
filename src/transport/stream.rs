@@ -301,6 +301,7 @@ impl StreamTransport {
     pub async fn connect_ws(endpoint: &str, listener: Listener, timeout: Duration) -> Result<Self> {
         use tokio_tungstenite::tungstenite::Message;
         use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+        use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
         let mut request = endpoint
             .into_client_request()
             .map_err(|e| Error::invalid(e.to_string()))?;
@@ -308,7 +309,12 @@ impl StreamTransport {
             "Sec-WebSocket-Protocol",
             http::HeaderValue::from_static(WEBSOCKET_SUBPROTOCOL),
         );
-        let (socket, _) = tokio::time::timeout(timeout, tokio_tungstenite::connect_async(request))
+        let limit = Some(constant::MAX_FRAME_SIZE + 1);
+        let limits = WebSocketConfig::default()
+            .max_message_size(limit)
+            .max_frame_size(limit);
+        let connecting = tokio_tungstenite::connect_async_with_config(request, Some(limits), false);
+        let (socket, _) = tokio::time::timeout(timeout, connecting)
             .await
             .map_err(|_| Error::Timeout)?
             .map_err(|e| {
