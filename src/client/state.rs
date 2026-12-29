@@ -52,6 +52,23 @@ pub(super) struct RpcSlot {
     pub(super) listening: bool,
 }
 
+impl RpcSlot {
+    /// The session's RPC state, a new one when there is none or it failed.
+    pub(super) fn current(&mut self) -> Arc<RpcState> {
+        match &self.state {
+            Some(state) if !state.is_aborted() => state.clone(),
+            _ => {
+                let state = Arc::new(RpcState::client());
+                *self = Self {
+                    state: Some(state.clone()),
+                    listening: false,
+                };
+                state
+            }
+        }
+    }
+}
+
 /// Where the session stands beyond its connection: what may renew it, and when.
 #[derive(Default)]
 pub(super) struct Link {

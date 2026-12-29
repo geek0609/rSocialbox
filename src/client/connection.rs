@@ -3,8 +3,7 @@
 use super::ProxyTunnel;
 use super::{
     ACK_DELAY, ACK_PAGES, ACK_PAUSE_MS, CALL_PATIENCE, Hold, INFORMATION_FRESHNESS_MS, Inner,
-    KEEPALIVE_INTERVAL, ResolvedServer, RpcSlot, SocialboxClient, is_restarted, not_connected,
-    restarted,
+    KEEPALIVE_INTERVAL, ResolvedServer, SocialboxClient, is_restarted, not_connected, restarted,
 };
 use crate::crypto::KexKeyPair;
 use crate::encoding::{Value, from_value};
@@ -242,14 +241,18 @@ impl SocialboxClient {
             // Whether the calls it carried ran is unknown, so they fail and the RPC starts over
             Inbound::Error(e) => return self.reset_rpc(&e, None),
         };
-        let Some(session) = self.inner.connection.reading().session.clone() else {
-            return;
+        // A renewal replaces both at once, so they are read together
+        let (session, state) = {
+            let mut slot = self.inner.rpc.locked();
+            let Some(session) = self.inner.connection.reading().session.clone() else {
+                return;
+            };
+            (session, slot.current())
         };
         // Forged, replayed or malformed envelopes are dropped; calls they would have answered time out
         let Ok(envelope) = session.open(&sealed) else {
             return;
         };
-        let state = self.rpc();
         match state.receive(&envelope.body, constant::MAX_FRAME_SIZE) {
             Ok(received) => {
                 let pages = received.pages.len();
@@ -283,22 +286,6 @@ impl SocialboxClient {
                 ),
                 Some(&state),
             ),
-        }
-    }
-
-    /// The session's RPC state, a new one when there is none or it failed.
-    fn rpc(&self) -> Arc<RpcState> {
-        let mut slot = self.inner.rpc.locked();
-        match &slot.state {
-            Some(state) if !state.is_aborted() => state.clone(),
-            _ => {
-                let state = Arc::new(RpcState::client());
-                *slot = RpcSlot {
-                    state: Some(state.clone()),
-                    listening: false,
-                };
-                state
-            }
         }
     }
 
@@ -349,11 +336,12 @@ impl SocialboxClient {
     /// flight wait for its Return first. With a `wait` (HTTP), sends at least one envelope and lets the server hold
     /// it that long for pushes.
     pub(crate) async fn flush_rpc(&self, wait: Duration) -> Result<()> {
-        let (session, carrier) = {
+        // A renewal replaces the session and its RPC state at once, so they are read together
+        let (state, session, carrier) = {
+            let slot = self.inner.rpc.locked();
             let c = self.inner.connection.reading();
-            (c.session.clone(), c.transport.clone())
+            (slot.state.clone(), c.session.clone(), c.transport.clone())
         };
-        let state = self.inner.rpc.locked().state.clone();
         let (Some(state), Some(session), Some(carrier)) = (state, session, carrier) else {
             return Ok(());
         };
@@ -414,7 +402,7 @@ impl SocialboxClient {
     /// Fails when the client is not connected, or the held request fails.
     pub async fn await_pushes(&self, wait: Duration) -> Result<()> {
         self.require_connected().await?;
-        self.rpc();
+        self.inner.rpc.locked().current();
         let streaming = self.transport_type().is_streaming();
         self.flush_rpc(if streaming { Duration::ZERO } else { wait })
             .await
@@ -466,9 +454,9 @@ impl SocialboxClient {
                 format!("{} does not run the {set} function set", self.inner.domain),
             ));
         }
-        let state = self.rpc();
         let mut slot = self.inner.rpc.locked();
-        if !slot.listening && slot.state.as_ref().is_some_and(|s| Arc::ptr_eq(s, &state)) {
+        let state = slot.current();
+        if !slot.listening {
             slot.listening = true;
             let subscribe = crate::encoding::schema::method(method::UPDATES_SUBSCRIBE)?;
             let params = crate::encoding::map([

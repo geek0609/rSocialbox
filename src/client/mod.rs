@@ -85,7 +85,7 @@ use crate::transport::Traffic;
 use refusals::{
     back_off, does_not_open, is_restarted, is_stale_head, not_connected, replay_refusal, restarted,
 };
-use state::{Arrival, RpcSlot};
+use state::Arrival;
 pub(crate) use state::{BoxKeys, Inner};
 use std::sync::Arc;
 use std::time::Duration;
