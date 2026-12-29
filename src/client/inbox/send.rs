@@ -273,6 +273,7 @@ impl Inbox<'_> {
                     reason: VerificationReason::AccountReplaced,
                     ..
                 } => StandardError::RecipientNotFound,
+                e if e.is_transport_failure() => StandardError::ServerUnavailable,
                 _ => return Err(error),
             };
             missed.push(DeliveryResult {
