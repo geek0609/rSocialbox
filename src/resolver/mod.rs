@@ -410,7 +410,11 @@ impl ServerResolver {
                     "the DNS answer for {domain} is not what the domain signed"
                 )));
             }
-            if security != DnsSecurity::Signed && self.strict.load(Ordering::SeqCst) {
+            // a domain without a record has nothing to confirm
+            if !records.is_empty()
+                && security != DnsSecurity::Signed
+                && self.strict.load(Ordering::SeqCst)
+            {
                 return Err(mismatch(format!(
                     "nothing confirms the DNS record of the new domain {domain}"
                 )));
