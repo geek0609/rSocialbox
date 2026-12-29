@@ -66,14 +66,15 @@ pub(crate) fn live_event(page: UpdatePage) -> Option<BoardLiveEvent> {
 }
 
 impl Boards<'_> {
-    /// Follows boards live; each server's streams resume after reconnects.
+    /// Follows boards live; each server's streams resume after reconnects. A server that cannot be reached is tried again,
+    /// and its boards are reset once it answers.
     ///
     /// # Errors
     ///
-    /// Fails when a private board's session or a server's client cannot be opened.
+    /// Fails when a private board's session cannot be opened.
     pub async fn subscribe_live(&self, boards: &[SpaceAddress]) -> Result<BoardLiveStream> {
         use crate::client::updates::{StreamList, StreamTarget};
-        use crate::client::{StreamProver, StreamUpdate, UpdateStream};
+        use crate::client::{StreamProver, StreamUpdate};
         let mut targets: Vec<StreamTarget> = Vec::new();
         let mut public: BTreeMap<String, StreamList> = BTreeMap::new();
         for board in boards {
@@ -85,7 +86,7 @@ impl Boards<'_> {
                 continue;
             }
             let session = self.private_session(board).await?;
-            let client = session.client().await?;
+            let opened = session.clone();
             let prover: StreamProver = Arc::new(move |stream: String, method: &'static str| {
                 let session = session.clone();
                 Box::pin(async move {
@@ -96,15 +97,21 @@ impl Boards<'_> {
                 })
             });
             targets.push(StreamTarget {
-                client,
+                open: Box::new(move || {
+                    let session = opened.clone();
+                    Box::pin(async move { session.client().await })
+                }),
                 streams: vec![(board.to_string(), None)],
                 prover: Some(prover),
             });
         }
         for (domain, streams) in public {
-            let client = self.client.for_domain(&domain).await?;
+            let client = self.client.clone();
             targets.push(StreamTarget {
-                client,
+                open: Box::new(move || {
+                    let (client, domain) = (client.clone(), domain.clone());
+                    Box::pin(async move { client.for_domain(&domain).await })
+                }),
                 streams,
                 prover: None,
             });
@@ -112,45 +119,44 @@ impl Boards<'_> {
         let (out, rx) = tokio::sync::mpsc::unbounded_channel();
         let tasks = targets
             .into_iter()
-            .map(
-                |StreamTarget {
-                     client: target,
-                     streams,
-                     prover,
-                 }| {
-                    let mut updates = UpdateStream::start_proved(&target, streams, prover);
-                    let (client, out) = (self.client.clone(), out.clone());
-                    tokio::spawn(async move {
-                        while let Some(update) = updates.next().await {
-                            let event = match update {
-                                StreamUpdate::Page(page)
-                                    if page
-                                        .signal
-                                        .as_ref()
-                                        .is_some_and(|s| s.kind == ChatSignal::ENDED) =>
-                                {
-                                    // the origin ended the subscription: the space's keys were replaced
-                                    if let Ok(board) = SpaceAddress::parse(&page.stream) {
-                                        let _ = client.boards().private_state(&board).await;
-                                        updates.resubscribe();
-                                    }
-                                    None
-                                }
-                                StreamUpdate::Page(page) => live_event(page),
-                                StreamUpdate::Reset(stream) => {
-                                    SpaceAddress::parse(&stream).ok().map(BoardLiveEvent::Reset)
-                                }
-                                StreamUpdate::Event(_) => None,
-                            };
-                            if let Some(event) = event
-                                && out.send(event).is_err()
-                            {
-                                return;
-                            }
+            .map(|target| {
+                let (client, out) = (self.client.clone(), out.clone());
+                tokio::spawn(async move {
+                    let (mut updates, missed) = target.start().await;
+                    for stream in missed {
+                        if let Ok(board) = SpaceAddress::parse(&stream) {
+                            let _ = out.send(BoardLiveEvent::Reset(board));
                         }
-                    })
-                },
-            )
+                    }
+                    while let Some(update) = updates.next().await {
+                        let event = match update {
+                            StreamUpdate::Page(page)
+                                if page
+                                    .signal
+                                    .as_ref()
+                                    .is_some_and(|s| s.kind == ChatSignal::ENDED) =>
+                            {
+                                // the origin ended the subscription: the space's keys were replaced
+                                if let Ok(board) = SpaceAddress::parse(&page.stream) {
+                                    let _ = client.boards().private_state(&board).await;
+                                    updates.resubscribe();
+                                }
+                                None
+                            }
+                            StreamUpdate::Page(page) => live_event(page),
+                            StreamUpdate::Reset(stream) => {
+                                SpaceAddress::parse(&stream).ok().map(BoardLiveEvent::Reset)
+                            }
+                            StreamUpdate::Event(_) => None,
+                        };
+                        if let Some(event) = event
+                            && out.send(event).is_err()
+                        {
+                            return;
+                        }
+                    }
+                })
+            })
             .collect();
         Ok(BoardLiveStream { rx, tasks })
     }

@@ -3,7 +3,7 @@
 use super::Chats;
 use crate::client::spaces::{PrivateSpaces, Space};
 use crate::client::updates::{StreamList, StreamTarget};
-use crate::client::{StreamProver, StreamUpdate, UpdateStream};
+use crate::client::{StreamProver, StreamUpdate};
 use crate::crypto::SigningKeyPair;
 use crate::crypto::spaces as space_crypto;
 use crate::encoding::{Bytes, from_value};
@@ -142,10 +142,11 @@ impl Drop for ChatLiveStream {
 
 impl Chats<'_> {
     /// Follows chats live (and this account's direct stream when `direct`); each server's streams resume after reconnects.
+    /// A server that cannot be reached is tried again, and its chats are reset once it answers.
     ///
     /// # Errors
     ///
-    /// Fails when a private chat's session or a server's client cannot be opened.
+    /// Fails when a private chat's session cannot be opened.
     pub async fn subscribe_live(
         &self,
         chats: &[SpaceAddress],
@@ -162,6 +163,7 @@ impl Chats<'_> {
                 continue;
             }
             let session = self.private_session(chat).await?;
+            let opened = session.clone();
             let prover: StreamProver = Arc::new(move |stream: String, method: &'static str| {
                 let session = session.clone();
                 Box::pin(async move {
@@ -172,22 +174,32 @@ impl Chats<'_> {
                 })
             });
             targets.push(StreamTarget {
-                client: self.private_session(chat).await?.client().await?,
+                open: Box::new(move || {
+                    let session = opened.clone();
+                    Box::pin(async move { session.client().await })
+                }),
                 streams: vec![(chat.to_string(), None)],
                 prover: Some(prover),
             });
         }
         for (domain, streams) in public {
-            let client = self.client.for_domain(&domain).await?;
+            let client = self.client.clone();
             targets.push(StreamTarget {
-                client,
+                open: Box::new(move || {
+                    let (client, domain) = (client.clone(), domain.clone());
+                    Box::pin(async move { client.for_domain(&domain).await })
+                }),
                 streams,
                 prover: None,
             });
         }
         if direct {
+            let client = self.client.clone();
             targets.push(StreamTarget {
-                client: self.client.clone(),
+                open: Box::new(move || {
+                    let client = client.clone();
+                    Box::pin(async move { Ok(client) })
+                }),
                 streams: vec![(stream::DIRECT.to_owned(), None)],
                 prover: None,
             });
@@ -195,61 +207,58 @@ impl Chats<'_> {
         let (out, rx) = mpsc::unbounded_channel();
         let tasks = targets
             .into_iter()
-            .map(
-                |StreamTarget {
-                     client: target,
-                     streams,
-                     prover,
-                 }| {
-                    let mut updates = UpdateStream::start_proved(&target, streams, prover);
-                    let (client, out) = (self.client.clone(), out.clone());
-                    tokio::spawn(async move {
-                        while let Some(update) = updates.next().await {
-                            let event = match update {
-                                StreamUpdate::Page(page)
-                                    if page.signal.as_ref().is_some_and(ChatSignal::is_call) =>
-                                {
-                                    SpaceAddress::parse(&page.stream)
-                                        .ok()
-                                        .map(ChatLiveEvent::Call)
-                                }
-                                StreamUpdate::Page(page)
-                                    if page
-                                        .signal
-                                        .as_ref()
-                                        .is_some_and(|s| s.kind == ChatSignal::ENDED) =>
-                                {
-                                    // the origin ended the subscription: the space's keys were replaced
-                                    if let Ok(chat) = SpaceAddress::parse(&page.stream) {
-                                        let _ = client.chats().private_state(&chat).await;
-                                        updates.resubscribe();
-                                    }
-                                    None
-                                }
-                                StreamUpdate::Page(page) if page.signal.is_some() => client
-                                    .chats()
-                                    .accept_signal(&page)
-                                    .await
-                                    .map(ChatLiveEvent::Signal),
-                                StreamUpdate::Page(page) => client
-                                    .chats()
-                                    .deliver_live(page)
-                                    .await
-                                    .ok()
-                                    .flatten()
-                                    .map(ChatLiveEvent::Live),
-                                StreamUpdate::Reset(stream) => Some(ChatLiveEvent::Reset(stream)),
-                                StreamUpdate::Event(_) => None,
-                            };
-                            if let Some(event) = event
-                                && out.send(event).is_err()
+            .map(|target| {
+                let (client, out) = (self.client.clone(), out.clone());
+                tokio::spawn(async move {
+                    let (mut updates, missed) = target.start().await;
+                    for stream in missed {
+                        let _ = out.send(ChatLiveEvent::Reset(stream));
+                    }
+                    while let Some(update) = updates.next().await {
+                        let event = match update {
+                            StreamUpdate::Page(page)
+                                if page.signal.as_ref().is_some_and(ChatSignal::is_call) =>
                             {
-                                return;
+                                SpaceAddress::parse(&page.stream)
+                                    .ok()
+                                    .map(ChatLiveEvent::Call)
                             }
+                            StreamUpdate::Page(page)
+                                if page
+                                    .signal
+                                    .as_ref()
+                                    .is_some_and(|s| s.kind == ChatSignal::ENDED) =>
+                            {
+                                // the origin ended the subscription: the space's keys were replaced
+                                if let Ok(chat) = SpaceAddress::parse(&page.stream) {
+                                    let _ = client.chats().private_state(&chat).await;
+                                    updates.resubscribe();
+                                }
+                                None
+                            }
+                            StreamUpdate::Page(page) if page.signal.is_some() => client
+                                .chats()
+                                .accept_signal(&page)
+                                .await
+                                .map(ChatLiveEvent::Signal),
+                            StreamUpdate::Page(page) => client
+                                .chats()
+                                .deliver_live(page)
+                                .await
+                                .ok()
+                                .flatten()
+                                .map(ChatLiveEvent::Live),
+                            StreamUpdate::Reset(stream) => Some(ChatLiveEvent::Reset(stream)),
+                            StreamUpdate::Event(_) => None,
+                        };
+                        if let Some(event) = event
+                            && out.send(event).is_err()
+                        {
+                            return;
                         }
-                    })
-                },
-            )
+                    }
+                })
+            })
             .collect();
         Ok(ChatLiveStream { rx, tasks })
     }

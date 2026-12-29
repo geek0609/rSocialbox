@@ -158,11 +158,43 @@ const OWN: [&str; 4] = [stream::INBOX, stream::ALERTS, stream::DIRECT, stream::P
 /// Streams by name, each with the sequence to resume after (`None`: from the start).
 pub type StreamList = Vec<(String, Option<i64>)>;
 
-/// A server's client and the streams followed on it, with the prover for streams of private spaces.
+/// Opens the client of a server whose streams are followed.
+pub(crate) type StreamOpener =
+    Box<dyn Fn() -> BoxFuture<'static, Result<SocialboxClient>> + Send + Sync>;
+
+/// A server and the streams followed on it, with the prover for streams of private spaces.
 pub(crate) struct StreamTarget {
-    pub(crate) client: SocialboxClient,
+    pub(crate) open: StreamOpener,
     pub(crate) streams: StreamList,
     pub(crate) prover: Option<StreamProver>,
+}
+
+impl StreamTarget {
+    /// Follows the streams once the server answers, trying until it does. Returns the streams that have to be read
+    /// again too, as they may have missed something while it did not.
+    pub(crate) async fn start(self) -> (UpdateStream, Vec<String>) {
+        let mut failures = 0;
+        loop {
+            match (self.open)().await {
+                Ok(client) => {
+                    let names = self.streams.iter().map(|(s, _)| s.clone());
+                    let missed = names.filter(|_| failures > 0).collect();
+                    let updates = UpdateStream::start_proved(&client, self.streams, self.prover);
+                    return (updates, missed);
+                }
+                Err(e) => {
+                    failures += 1;
+                    tracing::warn!("live updates wait for a server that cannot be reached: {e}");
+                    tokio::time::sleep(Duration::from_millis(backoff(failures))).await;
+                }
+            }
+        }
+    }
+}
+
+/// How long to wait after a number of failures in a row, in milliseconds.
+fn backoff(failures: u32) -> u64 {
+    60_000.min(ERROR_DELAY_MS << (failures - 1).min(4))
 }
 
 /// Proves access to a stream for a method (private spaces' streams); `None` for streams that need no proof.
@@ -411,8 +443,7 @@ async fn run(shared: Arc<Shared>) {
             let suggested = e
                 .retry_after()
                 .map_or(ERROR_DELAY_MS, |s| (s * 1000).clamp(250, 60_000));
-            let backoff = 60_000u64.min(ERROR_DELAY_MS << (failures - 1).min(4));
-            tokio::time::sleep(Duration::from_millis(suggested.max(backoff))).await;
+            tokio::time::sleep(Duration::from_millis(suggested.max(backoff(failures)))).await;
         }
         if shared.out.is_closed() {
             return;
