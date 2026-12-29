@@ -1,0 +1,42 @@
+# rsocialbox build and test targets.
+CARGO ?= cargo
+DNS_MOCKS ?= $(CURDIR)/tests/servers/dns-mocks.txt
+COMPOSE := docker compose -f tests/servers/docker-compose.yml
+
+.PHONY: build test integration check clippy doc fmt clean docker-up docker-down docker-logs
+
+build:
+	$(CARGO) build
+
+test:
+	$(CARGO) test --lib
+
+# Runs the integration tests against the test servers (start them with docker-up first)
+integration:
+	SOCIALBOX_DNS_MOCKS="$(DNS_MOCKS)" $(CARGO) test --test integration
+
+check:
+	$(CARGO) check --all-targets
+
+clippy:
+	$(CARGO) clippy --all-targets
+
+doc:
+	$(CARGO) doc --no-deps
+
+fmt:
+	$(CARGO) fmt
+
+clean:
+	$(CARGO) clean
+
+# Starts empty test servers from the newest published image
+docker-up:
+	$(COMPOSE) pull --policy always
+	$(COMPOSE) up -d --wait --force-recreate --renew-anon-volumes
+
+docker-down:
+	$(COMPOSE) down -v
+
+docker-logs:
+	$(COMPOSE) logs -f

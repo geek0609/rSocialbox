@@ -1,0 +1,64 @@
+# The Socialbox servers the integration tests run against: `make docker-up` starts them, `make docker-down` removes them
+# with everything they hold.
+name: rsocialbox-test
+
+x-socialbox: &socialbox
+  image: ghcr.io/nosial/socialbox:master
+  depends_on:
+    mariadb:
+      condition: service_healthy
+  environment:
+    SB_CONFIG: /etc/socialbox/socialbox.yml
+    # the servers reach each other over the docker network
+    SB_FEDERATION_ALLOW_PRIVATE_ADDRESSES: "true"
+    SB_RATE_LIMITS_HANDSHAKES_PER_MINUTE: "100000"
+    JAVA_TOOL_OPTIONS: "-Xmx512m"
+  healthcheck:
+    test: ["CMD", "java", "-XX:TieredStopAtLevel=1", "-jar", "/opt/socialbox/socialbox-server.jar", "health"]
+    timeout: 15s
+    start_period: 90s
+    start_interval: 3s
+
+services:
+  mariadb:
+    image: mariadb:11
+    command: ["--max-connections=600"]
+    environment:
+      MARIADB_USER: socialbox
+      MARIADB_PASSWORD: socialbox
+      MARIADB_ROOT_PASSWORD: root
+    volumes:
+      - ./databases.sql:/docker-entrypoint-initdb.d/databases.sql:ro
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 3s
+      timeout: 5s
+      retries: 40
+
+  coffee-socialbox:
+    <<: *socialbox
+    volumes:
+      - ./coffee.yml:/etc/socialbox/socialbox.yml:ro
+    ports:
+      - "127.0.0.1:18086:80"
+
+  teapot-socialbox:
+    <<: *socialbox
+    volumes:
+      - ./teapot.yml:/etc/socialbox/socialbox.yml:ro
+    ports:
+      - "127.0.0.1:18087:80"
+
+  milk-socialbox:
+    <<: *socialbox
+    volumes:
+      - ./milk.yml:/etc/socialbox/socialbox.yml:ro
+    ports:
+      - "127.0.0.1:18090:80"
+
+  sugar-socialbox:
+    <<: *socialbox
+    volumes:
+      - ./sugar.yml:/etc/socialbox/socialbox.yml:ro
+    ports:
+      - "127.0.0.1:18091:80"

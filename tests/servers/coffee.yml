@@ -1,0 +1,64 @@
+instance:
+  domain: "coffee.com"
+  name: "Coffee"
+  description: "A community for everyone, with mail, chats, boards and files."
+  url: "https://coffee.com"
+  location: "The corner table"
+  email: "hello@coffee.com"
+  accent_color: "BROWN"
+
+transport:
+  public_host: "coffee-socialbox"
+
+cryptography:
+  host_private_key: "ml-dsa-65:QsA3RwZ18t9xL2QfPXoCasax60PAO2oUGvp0nr-WyMw"
+
+database:
+  host: "mariadb"
+  username: "socialbox"
+  password: "socialbox"
+  name: "coffee"
+
+dns:
+  mocks:
+    coffee.com: "v=sb;host=coffee-socialbox;sign=ml-dsa-65;kex=x25519-mlkem768;kdf=hkdf-sha256;aead=chacha20-poly1305;hash=sha256;mac=hmac-sha256;pbkdf=argon2id;keys=0nNy-4vrKl6Cdu561b4trCqxIVU-XYOYAZTw-Uv36D8/0"
+    teapot.com: "v=sb;host=teapot-socialbox;sign=ml-dsa-65;kex=x25519-mlkem768;kdf=hkdf-sha256;aead=chacha20-poly1305;hash=sha256;mac=hmac-sha256;pbkdf=argon2id;keys=ygXY88DGL3Wc2DR-KXN2ztXsWoqFm4ZLB_jcoQxsNJA/0"
+    milk.com: "v=sb;host=milk-socialbox;sign=ml-dsa-65;kex=x25519-mlkem768;kdf=hkdf-sha256;aead=chacha20-poly1305;hash=sha256;mac=hmac-sha256;pbkdf=argon2id;keys=WS9BiErh3XYYD6MjAqq48um1B94fTahH9CG322Y6DLU/0"
+    sugar.com: "v=sb;host=sugar-socialbox;sign=ml-dsa-65;kex=x25519-mlkem768;kdf=hkdf-sha256;aead=chacha20-poly1305;hash=sha256;mac=hmac-sha256;pbkdf=argon2id;keys=VodiMfhXfw38C8aa2fKXENFJIz6Y8ERY5TD5l-wRou4/0"
+    mallory.com: "v=sb;host=coffee-socialbox;sign=ml-dsa-65;kex=x25519-mlkem768;kdf=hkdf-sha256;aead=chacha20-poly1305;hash=sha256;mac=hmac-sha256;pbkdf=argon2id;keys=f2NDgTua8mO9oaIFkSR1tkmJ8GHxYcQWgTCTtKVk-6w/0"
+
+registration:
+  pow_bits: 12
+
+management:
+  host_sign_in: true
+
+spaces:
+  cleanup_min: 2s
+
+federation:
+  delivery_interval: 1s
+
+notifications:
+  interval: 500ms
+  delay: 2s
+  window: 10s
+
+maintenance:
+  interval: 3s
+
+rate_limits:
+  exempt_networks:
+    - "127.0.0.0/8"
+    - "::1/128"
+    - "10.0.0.0/8"
+    - "172.16.0.0/12"
+    - "192.168.0.0/16"
+
+p2p:
+  stun_urls:
+    - "stun:127.0.0.1:3478"
+  turn_urls:
+    - "turn:127.0.0.1:3478?transport=udp"
+    - "turn:127.0.0.1:3478?transport=tcp"
+  turn_secret: "socialbox-test-turn-secret"

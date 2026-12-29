@@ -1,0 +1,10 @@
+# DNS answers for the integration tests: one "<domain> <TXT record>" per line, with the ports docker-compose.yml publishes.
+# The servers use the same records with their docker hostnames, in their own .yml files.
+
+coffee.com v=sb;host=127.0.0.1:18086;sign=ml-dsa-65;kex=x25519-mlkem768;kdf=hkdf-sha256;aead=chacha20-poly1305;hash=sha256;mac=hmac-sha256;pbkdf=argon2id;keys=0nNy-4vrKl6Cdu561b4trCqxIVU-XYOYAZTw-Uv36D8/0
+teapot.com v=sb;host=127.0.0.1:18087;sign=ml-dsa-65;kex=x25519-mlkem768;kdf=hkdf-sha256;aead=chacha20-poly1305;hash=sha256;mac=hmac-sha256;pbkdf=argon2id;keys=ygXY88DGL3Wc2DR-KXN2ztXsWoqFm4ZLB_jcoQxsNJA/0
+milk.com v=sb;host=127.0.0.1:18090;sign=ml-dsa-65;kex=x25519-mlkem768;kdf=hkdf-sha256;aead=chacha20-poly1305;hash=sha256;mac=hmac-sha256;pbkdf=argon2id;keys=WS9BiErh3XYYD6MjAqq48um1B94fTahH9CG322Y6DLU/0
+sugar.com v=sb;host=127.0.0.1:18091;sign=ml-dsa-65;kex=x25519-mlkem768;kdf=hkdf-sha256;aead=chacha20-poly1305;hash=sha256;mac=hmac-sha256;pbkdf=argon2id;keys=VodiMfhXfw38C8aa2fKXENFJIz6Y8ERY5TD5l-wRou4/0
+
+# mallory.com points at coffee's server but publishes another host key fingerprint; clients must refuse it
+mallory.com v=sb;host=127.0.0.1:18086;sign=ml-dsa-65;kex=x25519-mlkem768;kdf=hkdf-sha256;aead=chacha20-poly1305;hash=sha256;mac=hmac-sha256;pbkdf=argon2id;keys=f2NDgTua8mO9oaIFkSR1tkmJ8GHxYcQWgTCTtKVk-6w/0
