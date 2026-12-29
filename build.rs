@@ -25,6 +25,9 @@ fn main() {
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
     let capnp = env::var("CAPNP").unwrap_or_else(|_| "capnp".into());
 
+    let include = include_dir()
+        .expect("cannot find Cap'n Proto's standard schemas (capnp/rpc.capnp); set CAPNP_INCLUDE");
+
     // The schemas in a fixed order, as the schema repository's Makefile compiles them
     let mut files = Vec::new();
     collect(schemas, schemas, &mut files);
@@ -32,6 +35,8 @@ fn main() {
     let output = Command::new(&capnp)
         .current_dir(schemas)
         .args(["compile", "-o-", "-I", "."])
+        .arg("-I")
+        .arg(&include)
         .args(&files)
         .output()
         .unwrap_or_else(|e| panic!("cannot run `{capnp}` (install Cap'n Proto, e.g. `apt install capnproto libcapnp-dev`): {e}"));
@@ -44,11 +49,10 @@ fn main() {
     }
 
     std::fs::write(out.join("schemas.bin"), output.stdout).expect("cannot write schemas.bin");
-    let include = include_dir()
-        .expect("cannot find Cap'n Proto's standard schemas (capnp/rpc.capnp); set CAPNP_INCLUDE");
 
     capnpc::CompilerCommand::new()
         .capnp_executable(&capnp)
+        .import_path(&include)
         .src_prefix(include.join("capnp"))
         .file(include.join("capnp/rpc.capnp"))
         .default_parent_module(vec!["encoding".into(), "schema".into()])
