@@ -38,7 +38,11 @@ where
 /// How long to wait before resending after `e` (`None`: do not resend).
 #[must_use]
 pub fn delay(e: &Error, attempt: u32) -> Option<i64> {
-    let error = e.standard()?;
+    let error = match e {
+        // no answer came, which counts as an unavailable server
+        Error::Timeout | Error::Io(_) => StandardError::ServerUnavailable,
+        _ => e.standard()?,
+    };
     if error.retry() == Retry::Never
         || matches!(
             error,
@@ -70,6 +74,9 @@ mod tests {
             delay(&Error::protocol(StandardError::ReplayDetected, "x"), 1),
             None
         );
+        assert!(delay(&Error::Timeout, 1).is_some());
+        assert_eq!(delay(&Error::Closed, 1), None);
+        assert_eq!(delay(&Error::crypto("x"), 1), None);
         let limited = Error::protocol(StandardError::RateLimited, "x");
         let wait = delay(&limited, 3).unwrap();
         assert!((500..1500).contains(&wait), "{wait}");
