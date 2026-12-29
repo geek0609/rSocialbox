@@ -208,7 +208,7 @@ impl Builder {
         self
     }
 
-    /// The resolver (defaults to the system's DNS with pins in memory).
+    /// The resolver (defaults to one of the system's DNS with pins in memory, which all such clients share).
     pub fn resolver(mut self, resolver: Arc<ServerResolver>) -> Self {
         self.resolver = Some(resolver);
         self
@@ -496,9 +496,15 @@ impl Builder {
     }
 }
 
+/// The resolver of clients that were given none. They share it, so a domain's keys stay pinned between them.
 #[cfg(feature = "dns")]
 pub(super) fn default_resolver() -> Result<Arc<ServerResolver>> {
-    Ok(Arc::new(ServerResolver::system()?))
+    static DEFAULT: std::sync::OnceLock<Arc<ServerResolver>> = std::sync::OnceLock::new();
+    if let Some(resolver) = DEFAULT.get() {
+        return Ok(resolver.clone());
+    }
+    let resolver = Arc::new(ServerResolver::system()?);
+    Ok(DEFAULT.get_or_init(|| resolver).clone())
 }
 
 #[cfg(not(feature = "dns"))]
