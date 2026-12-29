@@ -487,8 +487,8 @@ pub struct SessionFile {
     pub identity_key: Option<String>,
     /// Session kex key (private string).
     pub encryption_key: Option<String>,
-    /// Root secrets, generation 1 first.
-    #[serde(default)]
+    /// Root secrets, generation 1 first, empty for a void generation.
+    #[serde(default, with = "voids")]
     pub root_secrets: Vec<Bytes>,
     /// Sync heads by collection.
     #[serde(default)]
@@ -499,7 +499,8 @@ pub struct SessionFile {
     pub client_name: Option<String>,
     /// The version the client software reports.
     pub client_version: Option<String>,
-    /// The keys of the local history's archives, so a restored session can read them.
+    /// The keys of the local history's archives, so a restored session can read them, empty where unknown.
+    #[serde(default, with = "voids::optional")]
     pub archive_keys: Option<Vec<Bytes>>,
     /// The address the account was created with; `None` when it never moved.
     #[serde(default)]
@@ -510,6 +511,50 @@ pub struct SessionFile {
     /// The vault secrets not deleted yet, by generation.
     #[serde(default, with = "generations")]
     pub vaults: BTreeMap<i64, Bytes>,
+}
+
+/// Secrets by generation, where one without a secret is empty in memory and nil in a session file.
+mod voids {
+    use super::Bytes;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    pub(super) fn serialize<S: Serializer>(
+        secrets: &[Bytes],
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        let held: Vec<Option<&Bytes>> = secrets
+            .iter()
+            .map(|s| Some(s).filter(|s| !s.0.is_empty()))
+            .collect();
+        held.serialize(serializer)
+    }
+
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Vec<Bytes>, D::Error> {
+        Ok(optional::deserialize(deserializer)?.unwrap_or_default())
+    }
+
+    pub(super) mod optional {
+        use super::{Bytes, Deserialize, Deserializer, Serializer};
+
+        pub(in super::super) fn serialize<S: Serializer>(
+            secrets: &Option<Vec<Bytes>>,
+            serializer: S,
+        ) -> Result<S::Ok, S::Error> {
+            match secrets {
+                Some(secrets) => super::serialize(secrets, serializer),
+                None => serializer.serialize_none(),
+            }
+        }
+
+        pub(in super::super) fn deserialize<'de, D: Deserializer<'de>>(
+            deserializer: D,
+        ) -> Result<Option<Vec<Bytes>>, D::Error> {
+            let held = Option::<Vec<Option<Bytes>>>::deserialize(deserializer)?;
+            Ok(held.map(|s| s.into_iter().map(Option::unwrap_or_default).collect()))
+        }
+    }
 }
 
 /// Generation numbers as the text a document's map keys must be.
@@ -605,6 +650,7 @@ impl std::fmt::Debug for SessionFile {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::encoding::{map_get, to_value};
     use crate::files::container::MAGIC;
 
     /// A host key file for `host@example.com`, written by a Socialbox server with a key made for this test.
@@ -644,6 +690,38 @@ mod tests {
         assert!(AuthKey::from_bytes_with(&odd.export_with(&[]).unwrap(), None).is_err());
         let session = encode_key_file(key_type::SESSION, &"keys", None).unwrap();
         assert!(AuthKey::from_bytes_with(&session, None).is_err());
+    }
+
+    #[test]
+    fn session_files_hold_nil_for_a_void_generation() {
+        let secrets = vec![Bytes(vec![1; 32]), Bytes::default(), Bytes(vec![3; 32])];
+        let file = SessionFile {
+            address: None,
+            domain: "coffee.com".into(),
+            transport: TransportType::Tcp,
+            session_uuid: Uuid::nil(),
+            identity_key: None,
+            encryption_key: None,
+            root_secrets: secrets.clone(),
+            sync_heads: BTreeMap::new(),
+            log_pins: None,
+            client_name: None,
+            client_version: None,
+            archive_keys: Some(secrets.clone()),
+            origin: None,
+            box_keys: vec![],
+            vaults: BTreeMap::new(),
+        };
+        let encoded = to_value(&file).unwrap();
+        for name in ["root_secrets", "archive_keys"] {
+            let Some(Value::Array(held)) = map_get(&encoded, name) else {
+                panic!("{name} is missing");
+            };
+            assert!(held[0].is_bin() && held[1].is_nil() && held[2].is_bin());
+        }
+        let read = SessionFile::from_bytes(&file.export(None).unwrap(), None).unwrap();
+        assert_eq!(read.root_secrets, secrets);
+        assert_eq!(read.archive_keys, Some(secrets));
     }
 
     #[test]
