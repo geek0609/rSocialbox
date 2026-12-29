@@ -18,6 +18,7 @@ use crate::objects::{
     UpdatePage, parse_direct_chat, stream,
 };
 use crate::resolver::ServerResolver;
+use futures_util::future::select_all;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 use std::time::Duration;
@@ -150,7 +151,7 @@ impl Runtime {
         let mut connection = Connection {
             client,
             stream,
-            live: None,
+            live: vec![],
             groups: vec![],
         };
         // a bot only uses the features its owner enabled
@@ -165,9 +166,18 @@ impl Runtime {
         maintain.tick().await;
         loop {
             let live = async {
-                match connection.live.as_mut() {
-                    Some(l) => l.next().await,
-                    None => std::future::pending().await,
+                let next = connection.live.iter_mut().map(|live| {
+                    Box::pin(async {
+                        match live.next().await {
+                            Some(event) => event,
+                            None => std::future::pending().await,
+                        }
+                    })
+                });
+                if next.len() == 0 {
+                    std::future::pending().await
+                } else {
+                    select_all(next).await.0
                 }
             };
             let handled = tokio::select! {
@@ -177,7 +187,10 @@ impl Runtime {
                     _ => Ok(()),
                 },
                 event = live => match event {
-                    Some(ChatLiveEvent::Live(l)) => Box::pin(self.on_live(&connection.client, l)).await,
+                    // a group left since stays in its stream
+                    ChatLiveEvent::Live(l) if connection.groups.iter().any(|g| g.to_string() == l.chat) => {
+                        Box::pin(self.on_live(&connection.client, l)).await
+                    }
                     _ => Ok(()),
                 },
                 () = self.joined.notified() => Box::pin(self.maintain(&mut connection)).await,
@@ -227,20 +240,27 @@ impl Runtime {
             .map(|s| s.chat)
             .filter(|c| !c.is_private())
             .collect();
-        if groups.is_empty() || groups == connection.groups {
-            return Ok(());
-        }
+        // the streams of the other groups go on, so nothing in them is missed
+        let followed = &connection.groups;
+        let joined: Vec<SpaceAddress> = groups
+            .iter()
+            .filter(|g| !followed.contains(g))
+            .cloned()
+            .collect();
+        let left: Vec<&SpaceAddress> = followed.iter().filter(|g| !groups.contains(g)).collect();
         if connection.client.transport_type().is_streaming() {
-            connection.live = Some(
+            if !joined.is_empty() {
+                let chats = connection.client.chats();
                 connection
-                    .client
-                    .chats()
-                    .subscribe_live(&groups, false)
-                    .await?,
-            );
+                    .live
+                    .push(chats.subscribe_live(&joined, false).await?);
+            }
         } else {
-            for chat in &groups {
+            for chat in &joined {
                 connection.stream.stream().follow(&chat.to_string(), None);
+            }
+            for chat in left {
+                connection.stream.stream().unfollow(&chat.to_string());
             }
         }
         connection.groups = groups;

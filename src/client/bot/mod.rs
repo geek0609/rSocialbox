@@ -102,7 +102,8 @@ impl BotBuilder {
 struct Connection {
     client: SocialboxClient,
     stream: HistoryStream,
-    live: Option<ChatLiveStream>,
+    /// One for the groups followed at the start and one for those joined on each later round.
+    live: Vec<ChatLiveStream>,
     groups: Vec<SpaceAddress>,
 }
 
