@@ -9,9 +9,10 @@ use crate::error::{Error, Result, StandardError};
 use crate::objects::{
     BoardContent, BoardItemView, ButtonPress, ChatContent, ChatMessage, ChatMessageView,
     DirectChat, GrantStatus, NotificationResponse, PeerAddress, SpaceAddress, SpacePermission,
-    SpaceRole, SpaceType,
+    SpaceRole, SpaceType, TextFormat, markup,
 };
 use crate::verify::space_roles::SpaceState;
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 use uuid::Uuid;
 
@@ -258,10 +259,37 @@ impl BotCommandCall {
         }
     }
 
+    /// A text whose command is a `command` element, or inside other elements, as if it was written plainly. Any other text
+    /// is returned as it is.
+    fn opening(text: &str) -> Cow<'_, str> {
+        let trimmed = text.trim();
+        if !trimmed.starts_with('<') {
+            return trimmed.into();
+        }
+        let commands = markup::commands(Some(trimmed), TextFormat::Rich);
+        let plain = markup::plain_text(Some(trimmed), TextFormat::Rich).unwrap_or_default();
+        let Some(first) = commands
+            .first()
+            .filter(|c| plain.starts_with(&format!("/{}", c.name)))
+        else {
+            return trimmed.into();
+        };
+        let bot = first
+            .bot
+            .as_ref()
+            .map_or(String::new(), |b| format!(":{b}"));
+        let arguments = plain
+            .split_once(char::is_whitespace)
+            .map_or(String::new(), |(_, a)| {
+                format!(" {}", markup::escape(a.trim_start()))
+            });
+        format!("/{}{bot}{arguments}", first.name).into()
+    }
+
     /// Parses `/name args` or `/name:bot@domain args` sent to `bot`: (name, arguments).
     #[must_use]
     pub fn parse(bot: &PeerAddress, text: &str) -> Option<(String, String)> {
-        let trimmed = text.trim();
+        let trimmed = Self::opening(text);
         let rest = trimmed.strip_prefix('/').filter(|r| !r.is_empty())?;
         let (head, arguments) = match rest.find(' ') {
             Some(space) => (&rest[..space], rest[space + 1..].trim()),
@@ -282,7 +310,7 @@ impl BotCommandCall {
     /// Whether a text is a command addressed to another bot (`/name:other@domain`).
     #[must_use]
     pub fn is_for_another_bot(bot: &PeerAddress, text: &str) -> bool {
-        let trimmed = text.trim();
+        let trimmed = Self::opening(text);
         let Some(rest) = trimmed.strip_prefix('/').filter(|r| !r.is_empty()) else {
             return false;
         };

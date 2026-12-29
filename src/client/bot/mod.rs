@@ -463,6 +463,23 @@ mod tests {
             "/help:other@coffee.com x"
         ));
         assert!(!BotCommandCall::is_for_another_bot(&bot, "/help x"));
+        let bot = PeerAddress::parse("helpbot@coffee.com").unwrap();
+        for written in [
+            "<command>/help</command> me &amp; you",
+            "<b>/help</b> me &amp; you",
+            "<b>/help:helpbot@coffee.com me &amp; you</b>",
+        ] {
+            assert_eq!(
+                BotCommandCall::parse(&bot, written),
+                Some(("help".into(), "me &amp; you".into())),
+                "{written}"
+            );
+        }
+        assert!(BotCommandCall::is_for_another_bot(
+            &bot,
+            "<b>/help:otherbot@coffee.com</b> x"
+        ));
+        assert_eq!(BotCommandCall::parse(&bot, "<b>see</b> /help"), None);
         assert_eq!(BotCommandCall::parse(&bot, "/"), None);
         assert_eq!(BotCommandCall::parse(&bot, "hello"), None);
     }
