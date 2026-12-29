@@ -13,6 +13,7 @@ pub use lp::{LpReader, LpWriter};
 use crate::error::{Error, Result};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use rmp::Marker;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
@@ -191,6 +192,7 @@ pub fn encode_typed<T: Serialize + ?Sized>(encoding: Encoding, value: &T) -> Res
 pub fn decode(encoding: Encoding, data: &[u8]) -> Result<Value> {
     let value = match encoding {
         Encoding::Msgpack => {
+            count_msgpack(data)?;
             let mut cursor = data;
             let value = rmpv::decode::read_value_with_max_depth(&mut cursor, MAX_DEPTH + 1)
                 .map_err(|e| Error::encoding(format!("malformed MessagePack: {e}")))?;
@@ -214,6 +216,64 @@ pub fn decode(encoding: Encoding, data: &[u8]) -> Result<Value> {
     let mut count = 0;
     validate(&value, 0, &mut count)?;
     Ok(value)
+}
+
+/// Refuses a `MessagePack` document of far too many values before memory is taken for them: one byte on the wire can
+/// become a value of many. [`validate`] counts exactly, as map keys count here too.
+fn count_msgpack(mut data: &[u8]) -> Result<()> {
+    let malformed = || Error::encoding("malformed MessagePack: it ends early");
+    let (mut left, mut count) = (1u64, 0usize);
+    while left > 0 {
+        left -= 1;
+        count += 1;
+        if count > 2 * MAX_ELEMENTS {
+            return Err(Error::encoding("too many values"));
+        }
+        let (&marker, rest) = data.split_first().ok_or_else(malformed)?;
+        data = rest;
+        // a length on the wire, big-endian
+        let mut length = |bytes: usize| -> Result<u64> {
+            let (length, rest) = data.split_at_checked(bytes).ok_or_else(malformed)?;
+            data = rest;
+            Ok(length.iter().fold(0, |n, b| n << 8 | u64::from(*b)))
+        };
+        let (skipped, within) = match Marker::from_u8(marker) {
+            Marker::FixPos(_)
+            | Marker::FixNeg(_)
+            | Marker::Null
+            | Marker::True
+            | Marker::False
+            | Marker::Reserved => (0, 0),
+            Marker::U8 | Marker::I8 => (1, 0),
+            Marker::U16 | Marker::I16 => (2, 0),
+            Marker::U32 | Marker::I32 | Marker::F32 => (4, 0),
+            Marker::U64 | Marker::I64 | Marker::F64 => (8, 0),
+            Marker::FixStr(n) => (n.into(), 0),
+            Marker::Str8 | Marker::Bin8 => (length(1)?, 0),
+            Marker::Str16 | Marker::Bin16 => (length(2)?, 0),
+            Marker::Str32 | Marker::Bin32 => (length(4)?, 0),
+            Marker::FixArray(n) => (0, n.into()),
+            Marker::Array16 => (0, length(2)?),
+            Marker::Array32 => (0, length(4)?),
+            Marker::FixMap(n) => (0, 2 * u64::from(n)),
+            Marker::Map16 => (0, 2 * length(2)?),
+            Marker::Map32 => (0, 2 * length(4)?),
+            Marker::FixExt1
+            | Marker::FixExt2
+            | Marker::FixExt4
+            | Marker::FixExt8
+            | Marker::FixExt16
+            | Marker::Ext8
+            | Marker::Ext16
+            | Marker::Ext32 => return Err(Error::encoding("extension types are not allowed")),
+        };
+        left += within;
+        data = usize::try_from(skipped)
+            .ok()
+            .and_then(|skipped| data.get(skipped..))
+            .ok_or_else(malformed)?;
+    }
+    Ok(())
 }
 
 /// Decodes a typed value.
@@ -359,6 +419,26 @@ mod tests {
     #[serde(rename_all = "snake_case")]
     enum Kind {
         DisplayName,
+    }
+
+    #[test]
+    fn values_are_counted_before_they_are_read() {
+        let nested = Value::Map(vec![
+            ("list".into(), Value::Array(vec![Value::Nil; 20])),
+            ("text".into(), "a".repeat(300).into()),
+            ("data".into(), Value::Binary(vec![7; 70_000])),
+            (
+                "numbers".into(),
+                Value::Array(vec![1.into(), (-70_000).into(), 1.5.into()]),
+            ),
+        ]);
+        let data = encode(Encoding::Msgpack, &nested).unwrap();
+        count_msgpack(&data).unwrap();
+        assert!(count_msgpack(&data[..data.len() - 1]).is_err());
+        let mut many = vec![0xdd];
+        many.extend((3 * MAX_ELEMENTS as u32).to_be_bytes());
+        many.resize(many.len() + 3 * MAX_ELEMENTS, 0xc0);
+        assert!(count_msgpack(&many).is_err());
     }
 
     #[test]
