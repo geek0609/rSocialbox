@@ -113,6 +113,13 @@ impl<'a> Files<'a> {
             .values()
             .map(|v| decode_typed(Encoding::Msgpack, v))
             .collect::<Result<_>>()?;
+        let waiting = self.handed_files().await?;
+        entries.retain(|e| !waiting.iter().any(|w| w.file_uuid == e.reference.file_uuid));
+        Ok(entries)
+    }
+
+    /// The temporary files one device of the account leaves for another.
+    pub(super) async fn handed_files(&self) -> Result<Vec<FileReference>> {
         let mut waiting = Vec::new();
         for collection in [
             crate::client::chats::HANDOFF,
@@ -126,8 +133,7 @@ impl<'a> Files<'a> {
                 );
             }
         }
-        entries.retain(|e| !waiting.iter().any(|w| w.file_uuid == e.reference.file_uuid));
-        Ok(entries)
+        Ok(waiting)
     }
 
     /// Removes a handoff record nobody came for, with the file that answered it.

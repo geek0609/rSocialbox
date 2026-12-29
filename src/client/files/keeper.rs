@@ -312,6 +312,9 @@ impl Files<'_> {
                 missing.push(entry);
             }
         }
+        for waiting in self.handed_files().await? {
+            stored.remove(&waiting.file_uuid);
+        }
         let mut unnamed: Vec<FileInfo> = stored.into_values().collect();
         unnamed.retain(|f| f.status == FileStatus::Complete && f.container.is_none());
         Ok(Reconciliation { missing, unnamed })
