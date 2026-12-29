@@ -13,10 +13,12 @@ use uuid::Uuid;
 #[serde(rename_all = "snake_case")]
 #[allow(missing_docs)]
 pub enum NotificationActionStyle {
-    #[default]
-    Default,
     Primary,
     Danger,
+    /// Also any style this version does not know.
+    #[default]
+    #[serde(other)]
+    Default,
 }
 
 /// What a notification action does.
@@ -444,6 +446,16 @@ mod tests {
             details: None,
             participants: vec![],
         }
+    }
+
+    #[test]
+    fn unknown_action_styles_are_the_default() {
+        let style = |name: &str| {
+            crate::encoding::from_value::<NotificationActionStyle>(name.into()).unwrap()
+        };
+        assert_eq!(style("danger"), NotificationActionStyle::Danger);
+        assert_eq!(style("default"), NotificationActionStyle::Default);
+        assert_eq!(style("sparkle"), NotificationActionStyle::Default);
     }
 
     #[test]

@@ -13,9 +13,11 @@ use uuid::Uuid;
 #[serde(rename_all = "snake_case")]
 #[allow(missing_docs)]
 pub enum ContactTrust {
-    Known,
     Trusted,
     Blocked,
+    /// Also any level this version does not know.
+    #[serde(other)]
+    Known,
 }
 
 /// A grant check's outcome.
