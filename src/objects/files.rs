@@ -150,8 +150,9 @@ impl std::fmt::Debug for Transfer {
 pub struct FileInfo {
     /// The file.
     pub file_uuid: Uuid,
-    /// The account that uploaded it.
-    pub owner: super::PeerAddress,
+    /// The account that uploaded it, `None` in the container of a private space, whose members the server does not know.
+    #[serde(default)]
+    pub owner: Option<super::PeerAddress>,
     /// Container (the owner's files, a board, a chat, ...).
     #[serde(default)]
     pub container: Option<String>,
@@ -559,6 +560,15 @@ impl Shareable {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn files_of_private_spaces_name_no_owner() {
+        let info = serde_json::json!({
+            "file_uuid": Uuid::nil(), "container": "board", "chunk_size": 1024, "chunk_count": 1, "status": "uploading",
+        });
+        let info: FileInfo = serde_json::from_value(info).unwrap();
+        assert_eq!(info.owner, None);
+    }
 
     #[test]
     fn a_grant_takes_a_refusal_back() {

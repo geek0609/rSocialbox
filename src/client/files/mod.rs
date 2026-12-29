@@ -411,7 +411,7 @@ mod tests {
             };
             let file = FileInfo {
                 file_uuid: Uuid::nil(),
-                owner: PeerAddress::parse("alice@coffee.com").unwrap(),
+                owner: PeerAddress::parse("alice@coffee.com").ok(),
                 container: None,
                 chunk_size,
                 chunk_count: 1,
