@@ -480,7 +480,7 @@ fn check_stamp(me: &PeerAddress, item: &InboxItem, opened: &ic::OpenedSummary) -
 fn check_session(item: &InboxItem, stamp: &InboxStamp, state: &AccountState) -> Checked<()> {
     let signer = Some(&stamp.signer);
     let Some(session) = state.session(&stamp.signer) else {
-        if state.genesis_time() <= stamp.time + constant::MAX_CLOCK_SKEW_MS {
+        if state.genesis_time() <= stamp.time.saturating_add(constant::MAX_CLOCK_SKEW_MS) {
             let reason = format!("not signed by a session of {}", stamp.sender);
             return Err(MessageVerification::invalid(reason, signer));
         }
@@ -500,7 +500,7 @@ fn check_session(item: &InboxItem, stamp: &InboxStamp, state: &AccountState) -> 
     };
     // The server's received time is its word, so a fresh delivery counts as arriving now
     if !session.vouches_for(stamp.time, now_ms()) {
-        let reason = if session.added > stamp.time + constant::MAX_CLOCK_SKEW_MS {
+        let reason = if session.added > stamp.time.saturating_add(constant::MAX_CLOCK_SKEW_MS) {
             "dated before its session was added to the log"
         } else if session.compromised {
             "signed by a compromised session"

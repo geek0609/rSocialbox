@@ -24,7 +24,7 @@ impl SpaceVouchers {
     ) -> bool {
         if !session.compromised
             || session.space_heads.is_empty()
-            || session.added > entry.time() + limits::MAX_CLOCK_SKEW_MS
+            || session.added > entry.time().saturating_add(limits::MAX_CLOCK_SKEW_MS)
         {
             return false;
         }

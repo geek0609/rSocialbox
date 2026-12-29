@@ -59,7 +59,7 @@ impl AccountSession {
     /// the revocation, `arrival` by its own clock.
     #[must_use]
     pub fn vouches_for(&self, time: i64, arrival: i64) -> bool {
-        if self.added > time + constant::MAX_CLOCK_SKEW_MS {
+        if self.added > time.saturating_add(constant::MAX_CLOCK_SKEW_MS) {
             return false;
         }
         if self.is_active() {

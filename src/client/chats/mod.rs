@@ -352,8 +352,8 @@ impl<'a> Chats<'a> {
         let skew = constant::MAX_CLOCK_SKEW_MS;
         for change in &batch.changes {
             if change.chat != *chat
-                || change.time > batch.time + skew
-                || change.time < batch.time - MAX_ROSTER_WINDOW_MS - skew
+                || change.time > batch.time.saturating_add(skew)
+                || change.time < batch.time.saturating_sub(MAX_ROSTER_WINDOW_MS + skew)
                 || !change.verify_signature()
                 || self.roster_author(chat, change).await?.is_none()
             {

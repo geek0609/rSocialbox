@@ -20,7 +20,7 @@ const MAX_ALERTED: usize = 1_000;
 const DISMISS_BATCH: usize = 256;
 
 fn is_current(entry: &MailboxEntry) -> bool {
-    let age = now_ms() - entry.stamp.as_ref().map_or(0, |s| s.time);
+    let age = now_ms().saturating_sub(entry.stamp.as_ref().map_or(0, |s| s.time));
     let skew = constant::MAX_CLOCK_SKEW_MS;
     (-skew..=constant::ALERTS_LIFETIME_MS + skew).contains(&age)
 }

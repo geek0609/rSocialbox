@@ -172,7 +172,7 @@ impl<R> Opened<R> {
     /// Whether it was stored no earlier than `time` allows (unknown store times pass).
     #[must_use]
     pub fn is_stored_after(&self, time: i64, skew: i64) -> bool {
-        self.stored <= 0 || time <= self.stored + skew
+        self.stored <= 0 || time <= self.stored.saturating_add(skew)
     }
 }
 

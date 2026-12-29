@@ -359,7 +359,7 @@ impl TrustGrant {
         match grantor.session(&self.signer) {
             Some(s)
                 if s.is_active()
-                    && s.added <= self.issued + max_clock_skew
+                    && s.added <= self.issued.saturating_add(max_clock_skew)
                     && self.verify_signature() => {}
             _ => return GrantStatus::Invalid,
         }

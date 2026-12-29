@@ -33,8 +33,8 @@ pub struct SentReceipts {
 impl SentReceipts {
     /// Takes a recipient's receipt, once, when its time can be true.
     fn take(&mut self, reader: &PeerAddress, receipt: &ReadReceipt, stamped: i64) -> bool {
-        let timely =
-            receipt.read >= self.sent && receipt.read <= stamped + constant::MAX_CLOCK_SKEW_MS;
+        let timely = receipt.read >= self.sent
+            && receipt.read <= stamped.saturating_add(constant::MAX_CLOCK_SKEW_MS);
         let name = reader.to_string();
         let taken = receipt.message_uuid == self.message_uuid
             && self.recipients.contains(reader)

@@ -770,7 +770,7 @@ impl Visit {
 
     fn is_current(&self, now: i64) -> bool {
         self.time <= now + constant::MAX_CLOCK_SKEW_MS
-            && now - self.time < constant::VISIT_LIFETIME_MS
+            && now.saturating_sub(self.time) < constant::VISIT_LIFETIME_MS
     }
 
     /// Whether a server still takes the visit while clocks differ.

@@ -79,7 +79,8 @@ impl<'a> Authors<'a> {
         let key = format!("{}|{author}|{signer}", self.space);
         let gone = &self.client.inner.authors.gone;
         let known = gone.locked().0.get(&key).cloned();
-        let known = known.filter(|k| time - skew < k.before && now_ms() - k.asked <= GONE_TTL);
+        let known = known
+            .filter(|k| time.saturating_sub(skew) < k.before && now_ms() - k.asked <= GONE_TTL);
         let known = match known {
             Some(known) => known,
             None => {
@@ -90,7 +91,8 @@ impl<'a> Authors<'a> {
                     return Ok(Some(AuthorStatus::Verified));
                 }
                 if let Some(taken) = contacts.compromised_session(author, signer).await? {
-                    let possible = taken.added <= time + skew && time <= taken.revoked;
+                    let possible =
+                        taken.added <= time.saturating_add(skew) && time <= taken.revoked;
                     return Ok(possible.then_some(AuthorStatus::Unconfirmed));
                 }
                 let before = contacts.gone_before(author, Some(signer)).await?;

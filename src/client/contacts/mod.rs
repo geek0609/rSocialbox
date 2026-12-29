@@ -338,7 +338,7 @@ impl<'a> Contacts<'a> {
                     && &r.address == state.origin()
                     && state.session(&r.signer).is_some_and(|s| {
                         RelationshipLog::is_within_revocation(s, r)
-                            && s.added <= r.time + constant::MAX_CLOCK_SKEW_MS
+                            && s.added <= r.time.saturating_add(constant::MAX_CLOCK_SKEW_MS)
                     })
                     && r.verify_signature()
             });
