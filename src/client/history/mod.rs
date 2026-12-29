@@ -91,6 +91,8 @@ impl std::fmt::Debug for LocalHistory {
 pub struct HistoryStream {
     stream: UpdateStream,
     history: Option<LocalHistory>,
+    /// An update taken from the stream that is not kept yet, when `next` was cancelled.
+    pending: Option<StreamUpdate>,
 }
 
 impl From<UpdateStream> for HistoryStream {
@@ -98,16 +100,19 @@ impl From<UpdateStream> for HistoryStream {
         Self {
             stream,
             history: None,
+            pending: None,
         }
     }
 }
 
 impl HistoryStream {
-    /// The next update, kept first; `None` once stopped.
+    /// The next update, kept first; `None` once stopped. An update is not lost when the future is dropped.
     pub async fn next(&mut self) -> Option<StreamUpdate> {
-        let update = self.stream.next().await?;
-        if let Some(h) = &self.history {
-            let kept = match &update {
+        if self.pending.is_none() {
+            self.pending = Some(self.stream.next().await?);
+        }
+        if let (Some(h), Some(update)) = (&self.history, &self.pending) {
+            let kept = match update {
                 StreamUpdate::Page(page) => h.on_update(page).await,
                 StreamUpdate::Reset(stream) => {
                     h.on_reset(stream);
@@ -120,7 +125,7 @@ impl HistoryStream {
                 tracing::warn!("the history could not keep an update: {e}");
             }
         }
-        Some(update)
+        self.pending.take()
     }
 
     /// The update stream the history keeps pages of.
@@ -216,6 +221,7 @@ impl LocalHistory {
         HistoryStream {
             stream: UpdateStream::start(&self.inner.client, streams),
             history: keeping.then(|| self.clone()),
+            pending: None,
         }
     }
 
