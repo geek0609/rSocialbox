@@ -1,8 +1,8 @@
 # rsocialbox
 
-Socialbox in Rust: the federated, end-to-end encrypted messaging protocol, in one async (tokio) crate. It holds a full
-client and everything a server implementation needs of the protocol, so a server project depends on this crate alone.
-Servers federate, so they use the client too.
+Socialbox in Rust: the federated, end-to-end encrypted messaging protocol, in one async (tokio) crate. It holds
+everything a client or device needs to connect to Socialbox. It contains no server, but a server implementation can use
+it as a dependency.
 
 It implements the Socialbox protocol and works with any server that does. It covers the protocol's formats byte for byte; 
 the Cap'n Proto RPC envelopes and records, the msgpack sync values, the signatures, the `.sbkey`/`.sbx`/`.sba` files and
@@ -20,7 +20,6 @@ the local history layout.
 | `files` | sealed `SBOX` files (identity, session and bot keys), archives (`files::archive`) and portable files (`files::portable`) |
 | `session`, `rpc`, `transport`, `resolver` | envelopes and their keys, the Cap'n Proto RPC they carry, TCP/WebSocket frames and HTTP, DNS records and host key pins |
 | `client` | the client, its function sets, the outbox, the local history (`client::history`) and bots (`client::bot`) |
-| `server` | the server side of the handshake, sessions and method dispatch, without I/O or policy |
 | `engine` | The front that owns clients and keeps them in one data directory |
 
 `cargo doc --open` shows the documentation of each part, with examples.
@@ -198,68 +197,6 @@ A bot can speak for an identity of another network with an `Alias`, whose addres
 address. `bots().put_picture` keeps a picture for one (`Pictures::prepare_alias` makes it from any image) and
 `pictures().of_alias` shows it. Always show the bot with the alias.
 
-# Server
-
-`rsocialbox::server` does the protocol's half of a server without any I/O. Bytes go in, method calls come out. A server
-brings its own listeners and storage, one handler per method, and the rules on who may call what.
-[`tests/server.rs`](tests/server.rs) is a complete small server over TCP and HTTP.
-
-```rust
-use rsocialbox::server::{Methods, Request, ServerIdentity};
-
-let identity = ServerIdentity::new("coffee.com", host_key);
-// the context is whatever handlers need to know of a request
-let methods = Methods::<Context>::new()
-    .on("ping", |_| async { Ok(true) })?
-    .on("updatesSubscribe", |r: Request<Context>| async move {
-        r.session.listen(r.call.id); // pushes go to this client from now on
-        Ok(())
-    })?;
-
-// HELLO: keep the pending handshake until its FINISH
-let (answer, pending) = identity.hello(hello)?;
-
-// FINISH: who signs in travels sealed, and so does a refusal
-let finished = match pending.finish(&sealed)? {
-    Ok(finished) => finished,
-    Err(refusal) => return send(refusal),
-};
-if !may_sign_in(finished.finish()) {
-    return send(finished.refuse(Error::protocol(StandardError::Forbidden, "not here"))?);
-}
-let (session, answer) = finished.accept(&session_info)?;
-session.offer(methods.function_sets());
-send(answer);
-
-// every later envelope; spawn this, so that a slow method holds up nothing else
-let calls = session.receive(&sealed)?;
-methods.dispatch(&session, &context, calls).await;
-
-// one task per connection sends whatever is queued: answers in any order, and pushes
-loop {
-    session.queued().await;
-    while let Some(sealed) = session.flush()? { send(sealed); }
-}
-```
-
-- **Carriers.** `transport::Frame` reads and writes TCP frames, and encodes the same frames for WebSocket messages.
-  For HTTP, `SealedEnvelope::from_http` reads a request, `HttpResponse` builds the answers, and `ServerSession::wait`
-  holds a request for as long as `transport::wait_of` says the client allows.
-- **Errors.** An error from `hello`, `finish` or `receive` refuses the whole request. `TransportError::new` or
-  `HttpResponse::error` turns it into what the client expects. An error from a handler fails only its call.
-- **Restarts.** `ServerSession::state` is what to store of a session, and `ServerSession::restore` takes it up again.
-  The counters in it may be stored ahead of their real values, never behind.
-- **Renewals.** A finish whose `renews` names a session continues it with new keys. The server checks that both have the
-  same identity key, and drops the old session once the new one is used.
-- **Files and proxied requests.** They carry a proof made with their ticket and a number used once. `TicketedRequest::data`
-  and `TicketedRequest::proxy` read them, `take` checks the proof before the body is read and `check_body` the body after.
-  `HttpResponse::data_error` answers a failed one.
-- **Pushes.** `ServerSession::push` takes a page while `can_push` says so. A client that falls behind reads the rest by itself.
-- **Signed objects.** `ServerInfo::create`, `Standing::create`, `InboxReceipt::create`, `HostKeyEndorsement::create`,
-  `TransparencyHead::create`, `PeerAttestation::create` and `ChatRosterBatch::create` sign them. `crypto::transparency`
-  has the log and map to prove from, and `crypto::totp` checks one-time codes.
-- **Methods.** `encoding::schema::methods()` lists every method with its function set and number.
-
 # Building
 
 The Cap'n Proto schemas come from the `capnp` git submodule (the `Socialbox-CapnProto` repository), and `build.rs`
@@ -274,7 +211,7 @@ To build against another checkout of the schemas, name its folder in `SOCIALBOX_
 
 # Tests
 
-`cargo test` runs the unit tests with the protocol's test vectors, `tests/server.rs`, where the client talks to a small
+`cargo test` runs the unit tests with the protocol's test vectors, `tests/client/`, where the client talks to a small
 server in the same process, and `tests/engine.rs`. The integration tests in `tests/integration/` run against four
 Socialbox servers (coffee.com, teapot.com, milk.com and sugar.com on localhost), which `tests/servers/docker-compose.yml`
 starts from the published image `ghcr.io/nosial/socialbox:master`. `make docker-up` fetches the newest image and starts
