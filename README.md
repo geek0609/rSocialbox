@@ -18,7 +18,7 @@ the local history layout.
 | `objects` | every protocol object, with its signing and checks |
 | `verify` | replaying and checking account, space and relationship logs |
 | `files` | sealed `SBOX` files (identity, session and bot keys), archives (`files::archive`) and portable files (`files::portable`) |
-| `session`, `transport`, `resolver` | envelopes and their keys, TCP/WebSocket frames and HTTP, DNS records and host key pins |
+| `session`, `rpc`, `transport`, `resolver` | envelopes and their keys, the Cap'n Proto RPC they carry, TCP/WebSocket frames and HTTP, DNS records and host key pins |
 | `client` | the client, its function sets, the outbox, the local history (`client::history`) and bots (`client::bot`) |
 | `server` | the server side of the handshake, sessions and method dispatch, without I/O or policy |
 | `engine` | The front that owns clients and keeps them in one data directory |

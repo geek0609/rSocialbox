@@ -211,14 +211,19 @@ struct Inner {
 }
 
 /// A call waiting for its result.
-pub(crate) struct Pending {
+#[derive(Debug)]
+pub struct Pending {
     question: u32,
     result: oneshot::Receiver<Result<Value>>,
 }
 
 impl Pending {
     /// Waits for the result.
-    pub(crate) async fn result(self) -> Result<Value> {
+    ///
+    /// # Errors
+    ///
+    /// Fails with the error the call failed with, or `SERVER_UNAVAILABLE` when the state is gone.
+    pub async fn result(self) -> Result<Value> {
         self.result.await.unwrap_or_else(|_| {
             Err(Error::protocol(
                 StandardError::ServerUnavailable,
@@ -228,7 +233,8 @@ impl Pending {
     }
 
     /// The question id.
-    pub(crate) fn question(&self) -> u32 {
+    #[must_use]
+    pub fn question(&self) -> u32 {
         self.question
     }
 }
@@ -253,8 +259,8 @@ pub struct Call {
 }
 
 /// What an envelope carried for its receiver.
-#[derive(Default)]
-pub(crate) struct Received {
+#[derive(Debug, Default)]
+pub struct Received {
     /// Update pages pushed to the listener.
     pub pages: Vec<Value>,
     /// Method calls to answer.
@@ -264,8 +270,14 @@ pub(crate) struct Received {
 }
 
 /// One end's RPC state. A client's lasts from its Bootstrap until it fails; a server's starts over in place.
-pub(crate) struct RpcState {
+pub struct RpcState {
     inner: Mutex<Inner>,
+}
+
+impl std::fmt::Debug for RpcState {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RpcState").finish_non_exhaustive()
+    }
 }
 
 fn bad_request(message: impl Into<String>) -> Error {
@@ -301,7 +313,8 @@ fn read_messages<T>(
 
 impl RpcState {
     /// A client's new state, its Bootstrap queued.
-    pub(crate) fn client() -> Self {
+    #[must_use]
+    pub fn client() -> Self {
         let mut inner = Inner {
             budget: usize::MAX,
             ..Default::default()
@@ -314,7 +327,8 @@ impl RpcState {
     }
 
     /// A server's state, filling its envelopes with at most `budget` bytes of results.
-    pub(crate) fn server(budget: usize) -> Self {
+    #[must_use]
+    pub fn server(budget: usize) -> Self {
         Self {
             inner: Mutex::new(Inner {
                 serves: true,
@@ -329,25 +343,31 @@ impl RpcState {
     }
 
     /// The function sets a server's session hands out; any other is answered as unknown.
-    pub(crate) fn offer(&self, function_sets: Vec<u64>) {
+    pub fn offer(&self, function_sets: Vec<u64>) {
         self.lock().offered = function_sets;
     }
 
     /// How many calls wait for their results.
-    pub(crate) fn pending_calls(&self) -> usize {
+    #[must_use]
+    pub fn pending_calls(&self) -> usize {
         let inner = self.lock();
         let calls = |q: &&Question| matches!(q.asked, Asked::Method(..));
         inner.questions.values().filter(calls).count()
     }
 
     /// Whether the state failed and a new one must be started.
-    pub(crate) fn is_aborted(&self) -> bool {
+    #[must_use]
+    pub fn is_aborted(&self) -> bool {
         self.lock().aborted
     }
 
     /// Queues a call of a method on its function set, pipelined on the set's capability (asked for once, and kept
     /// for the life of the state).
-    pub(crate) fn call(&self, method: &'static Method, params: Value) -> Result<Pending> {
+    ///
+    /// # Errors
+    ///
+    /// Fails when the state was aborted, or too many calls wait.
+    pub fn call(&self, method: &'static Method, params: Value) -> Result<Pending> {
         let mut inner = self.lock();
         if inner.aborted {
             return Err(Error::protocol(
@@ -396,18 +416,22 @@ impl RpcState {
     }
 
     /// Gives up on a call; a late Return is finished then.
-    pub(crate) fn cancel(&self, question: u32) {
+    pub fn cancel(&self, question: u32) {
         self.lock().questions.remove(&question);
     }
 
     /// Fails every question; the state is unusable afterwards.
-    pub(crate) fn fail(&self, reason: &Error) {
+    pub fn fail(&self, reason: &Error) {
         self.lock().fail(reason);
     }
 
     /// Answers a call. Results that cannot be written, or would not fit an envelope, become the call's error. A call
     /// of a state that started over since is not answered any more.
-    pub(crate) fn answer(&self, id: CallId, result: Result<Value>) {
+    #[allow(
+        clippy::missing_panics_doc,
+        reason = "an error without data can always be written"
+    )]
+    pub fn answer(&self, id: CallId, result: Result<Value>) {
         // Written before the lock is taken, as results may be large
         let results = match &result {
             Err(e) if e.is(StandardError::RpcMethodNotFound) => None,
@@ -463,7 +487,7 @@ impl RpcState {
 
     /// Makes the listener a call passed the one pushes go to, instead of the last. Before the call is answered, which
     /// releases what was not kept. `false` when it passed none.
-    pub(crate) fn listen(&self, id: CallId) -> bool {
+    pub fn listen(&self, id: CallId) -> bool {
         let mut inner = self.lock();
         if inner.generation != id.generation {
             return false;
@@ -483,23 +507,29 @@ impl RpcState {
     }
 
     /// Releases the listener.
-    pub(crate) fn stop_listening(&self) {
+    pub fn stop_listening(&self) {
         self.lock().stop_listening();
     }
 
     /// Whether the client listens for pushes.
-    pub(crate) fn is_listening(&self) -> bool {
+    #[must_use]
+    pub fn is_listening(&self) -> bool {
         self.lock().listener.is_some()
     }
 
     /// Whether a push would go now: the client listens, and has answered enough of the last ones.
-    pub(crate) fn can_push(&self) -> bool {
+    #[must_use]
+    pub fn can_push(&self) -> bool {
         let inner = self.lock();
         inner.listener.is_some() && inner.pushes < PUSH_WINDOW
     }
 
     /// Queues a page for the listener; `false` when it cannot take one now ([`Self::can_push`]).
-    pub(crate) fn push(&self, page: Value) -> Result<bool> {
+    ///
+    /// # Errors
+    ///
+    /// Fails when the page cannot be written or is larger than an envelope.
+    pub fn push(&self, page: Value) -> Result<bool> {
         let push = Written::new(|content| {
             schema::write_struct_at(
                 "objects/updates.capnp:UpdatePush",
@@ -530,14 +560,20 @@ impl RpcState {
     }
 
     /// Whether anything is queued.
-    pub(crate) fn has_queued(&self) -> bool {
+    #[must_use]
+    pub fn has_queued(&self) -> bool {
         let inner = self.lock();
         !inner.replies.is_empty() || !inner.calls.is_empty()
     }
 
     /// The packed `Messages` of the next envelope: queued replies first, then the calls that may go now. `None` when
     /// nothing can be sent.
-    pub(crate) fn flush(&self) -> Option<Vec<u8>> {
+    #[must_use]
+    #[allow(
+        clippy::missing_panics_doc,
+        reason = "no more messages are taken than are queued"
+    )]
+    pub fn flush(&self) -> Option<Vec<u8>> {
         let mut inner = self.lock();
         if inner.replies.is_empty() && inner.calls.is_empty() {
             return None;
@@ -566,14 +602,19 @@ impl RpcState {
     }
 
     /// The question the first queued call waits on, when it was sent in an earlier envelope and has not returned.
-    pub(crate) fn blocker(&self) -> Option<watch::Receiver<bool>> {
+    #[must_use]
+    pub fn blocker(&self) -> Option<watch::Receiver<bool>> {
         let inner = self.lock();
         inner.calls.front().and_then(|c| inner.waiting_on(c))
     }
 
     /// Handles the messages of one envelope. When it fails, the peer broke the protocol: a client's state is done for,
     /// and a server's started over. A Bootstrap starts a server's state over first, as its client lost its own.
-    pub(crate) fn receive(&self, body: &[u8], max_bytes: usize) -> Result<Received> {
+    ///
+    /// # Errors
+    ///
+    /// Fails when the messages are malformed, break the protocol, or the state was aborted.
+    pub fn receive(&self, body: &[u8], max_bytes: usize) -> Result<Received> {
         let mut inner = self.lock();
         let received = read_messages(body, max_bytes, |list| {
             let mut received = Received::default();
@@ -620,7 +661,11 @@ impl RpcState {
 
 /// The messages that refuse every Call and Bootstrap of an envelope with one error, `None` when it holds neither. Calls
 /// of known methods get it in their results, with its data.
-pub(crate) fn refuse_all(body: &[u8], max_bytes: usize, error: &Error) -> Result<Option<Vec<u8>>> {
+///
+/// # Errors
+///
+/// Fails when the messages are malformed.
+pub fn refuse_all(body: &[u8], max_bytes: usize, error: &Error) -> Result<Option<Vec<u8>>> {
     let state = RpcState::server(usize::MAX);
     read_messages(body, max_bytes, |list| {
         let mut inner = state.lock();
@@ -691,7 +736,8 @@ fn exception_error(e: Option<exception::Reader<'_>>) -> Error {
 }
 
 /// The parameter value that passes the client's update listener.
-pub(crate) fn listener() -> Value {
+#[must_use]
+pub fn listener() -> Value {
     Value::Ext(CAPABILITY, vec![])
 }
 
@@ -707,7 +753,8 @@ fn message_list(
 }
 
 /// An envelope body without messages, sent to wait for pushes over HTTP.
-pub(crate) fn empty_messages() -> Vec<u8> {
+#[must_use]
+pub fn empty_messages() -> Vec<u8> {
     let mut message = Builder::new_default();
     message_list(&mut message, 0);
     schema::pack(&message)

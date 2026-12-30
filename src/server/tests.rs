@@ -6,7 +6,7 @@ use crate::error::{Error, Result, StandardError, VerificationReason};
 use crate::objects::{ClientFinish, ClientHello, SessionInfo};
 use crate::protocol::{EnvelopeType, VERSION, constant, now_ms};
 use crate::rpc::{self, RpcState};
-use crate::session::{EnvelopeHeader, SealedEnvelope, Session, seal_envelope};
+use crate::session::{EnvelopeHeader, SealedEnvelope, Session};
 use uuid::Uuid;
 
 const MAX_FRAME: usize = 1 << 20;
@@ -198,7 +198,7 @@ fn envelopes_are_checked_in_order() {
             ..EnvelopeHeader::now(EnvelopeType::Messages, session.uuid(), 50)
         };
         fails(
-            session.receive(&seal_envelope(header, &pending.keys.c2s, &body).unwrap()),
+            session.receive(&SealedEnvelope::seal(header, &pending.keys.c2s, &body).unwrap()),
             StandardError::ClockSkew,
         );
     }

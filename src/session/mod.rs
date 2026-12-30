@@ -103,7 +103,9 @@ impl EnvelopeHeader {
         })
     }
 
-    pub(crate) fn is_fresh(&self, now: i64) -> bool {
+    /// Whether the envelope was stamped within the allowed clock skew of `now`.
+    #[must_use]
+    pub fn is_fresh(&self, now: i64) -> bool {
         now.abs_diff(self.time) <= constant::MAX_CLOCK_SKEW_MS as u64
     }
 }
@@ -118,6 +120,37 @@ pub struct SealedEnvelope {
 }
 
 impl SealedEnvelope {
+    /// Pads and seals a body under a transport key, bound to the header.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the body cannot be encrypted.
+    pub fn seal(header: EnvelopeHeader, key: &[u8; 32], body: &[u8]) -> Result<Self> {
+        let plain = pad_envelope(body);
+        let nonce = random_bytes(NONCE_LENGTH);
+        let mut payload = nonce.clone();
+        payload.extend(encrypt(key, &nonce, &plain, &header.encode())?);
+        Self::new(header, payload)
+    }
+
+    /// Opens the envelope with the transport key of its number. Its session, type, time and number are the caller's to
+    /// check.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the envelope does not authenticate or its padding is malformed.
+    pub fn open(&self, key: &[u8; 32]) -> Result<Envelope> {
+        if self.payload.len() < SEAL_OVERHEAD {
+            return Err(Error::encoding("envelope is too short"));
+        }
+        let (nonce, ciphertext) = self.payload.split_at(NONCE_LENGTH);
+        let plain = decrypt(key, nonce, ciphertext, &self.header.encode())?;
+        Ok(Envelope {
+            header: self.header,
+            body: unpad_envelope(&plain)?.to_vec(),
+        })
+    }
+
     /// Parses `header || payload`.
     ///
     /// # Errors
@@ -293,27 +326,6 @@ fn unpad_envelope(padded: &[u8]) -> Result<&[u8]> {
         return Err(malformed());
     }
     Ok(&rest[..length])
-}
-
-pub(crate) fn seal_envelope(
-    header: EnvelopeHeader,
-    key: &[u8; 32],
-    body: &[u8],
-) -> Result<SealedEnvelope> {
-    let plain = pad_envelope(body);
-    let nonce = random_bytes(NONCE_LENGTH);
-    let mut payload = nonce.clone();
-    payload.extend(encrypt(key, &nonce, &plain, &header.encode())?);
-    SealedEnvelope::new(header, payload)
-}
-
-pub(crate) fn open_envelope(envelope: &SealedEnvelope, key: &[u8; 32]) -> Result<Envelope> {
-    let (nonce, ciphertext) = envelope.payload.split_at(NONCE_LENGTH);
-    let plain = decrypt(key, nonce, ciphertext, &envelope.header.encode())?;
-    Ok(Envelope {
-        header: envelope.header,
-        body: unpad_envelope(&plain)?.to_vec(),
-    })
 }
 
 /// A sliding window of accepted sequence numbers.
@@ -495,7 +507,7 @@ impl Session {
         let sealing = key.at(seq)?;
         self.seq.store(seq, Ordering::SeqCst);
         drop(key);
-        seal_envelope(EnvelopeHeader::now(kind, self.uuid, seq), &sealing, body)
+        SealedEnvelope::seal(EnvelopeHeader::now(kind, self.uuid, seq), &sealing, body)
     }
 
     /// The FINISH envelope of the handshake, which says who the client is and proves it.
@@ -551,7 +563,7 @@ impl Session {
 
     fn open_as(&self, sealed: &SealedEnvelope, kind: EnvelopeType) -> Result<Envelope> {
         let key = self.server_key.locked().at(sealed.header.seq)?;
-        let envelope = open_envelope(sealed, &key)?;
+        let envelope = sealed.open(&key)?;
         let h = envelope.header;
         if h.kind != kind || h.session != self.uuid {
             return Err(Error::encoding("the server sent an unexpected envelope"));
@@ -699,11 +711,11 @@ mod tests {
     fn tampered_envelopes_do_not_open() {
         let keys = SessionKeys::derive(&[1; 32], &[2; 32]);
         let header = EnvelopeHeader::now(EnvelopeType::Messages, Uuid::nil(), 1);
-        let sealed = seal_envelope(header, &keys.s2c, b"body").unwrap();
+        let sealed = SealedEnvelope::seal(header, &keys.s2c, b"body").unwrap();
         let parsed = SealedEnvelope::from_bytes(&sealed.to_bytes()).unwrap();
-        assert_eq!(open_envelope(&parsed, &keys.s2c).unwrap().body, b"body");
+        assert_eq!(parsed.open(&keys.s2c).unwrap().body, b"body");
         let mut tampered = parsed.clone();
         tampered.header.seq += 1;
-        assert!(open_envelope(&tampered, &keys.s2c).is_err());
+        assert!(tampered.open(&keys.s2c).is_err());
     }
 }

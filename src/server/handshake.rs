@@ -12,7 +12,6 @@ use crate::objects::{
 use crate::protocol::{EnvelopeType, VERSION, constant, is_compatible, label, now_ms};
 use crate::session::{
     Envelope, FINISH_RESULT_STRUCT, FINISH_STRUCT, SealedEnvelope, SessionKeys, TransportKey,
-    open_envelope,
 };
 use std::sync::atomic::{AtomicBool, Ordering};
 use uuid::Uuid;
@@ -346,7 +345,7 @@ pub(super) fn open(sealed: &SealedEnvelope, key: &[u8; 32]) -> Result<Envelope> 
             "unsupported envelope version",
         );
     }
-    let Ok(envelope) = open_envelope(sealed, key) else {
+    let Ok(envelope) = sealed.open(key) else {
         return refuse(
             StandardError::RpcBadRequest,
             "the envelope does not authenticate",

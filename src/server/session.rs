@@ -9,9 +9,7 @@ use crate::locks::Lock;
 use crate::objects::UpdatePage;
 use crate::protocol::{EnvelopeType, constant, interface, now_ms};
 use crate::rpc::{self, Call, CallId, RpcState};
-use crate::session::{
-    EnvelopeHeader, ReplayWindow, SEAL_OVERHEAD, SealedEnvelope, TransportKey, seal_envelope,
-};
+use crate::session::{EnvelopeHeader, ReplayWindow, SEAL_OVERHEAD, SealedEnvelope, TransportKey};
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 use std::sync::Mutex;
@@ -362,7 +360,7 @@ impl ServerSession {
         key.advance(seq)?;
         let sealing = key.at(seq)?;
         drop(key);
-        seal_envelope(EnvelopeHeader::now(kind, self.uuid, seq), &sealing, body)
+        SealedEnvelope::seal(EnvelopeHeader::now(kind, self.uuid, seq), &sealing, body)
     }
 }
 

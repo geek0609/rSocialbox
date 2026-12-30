@@ -11,7 +11,8 @@
 //! - [`objects`]: every protocol object, with its signing and checks.
 //! - [`verify`]: replaying and checking account, space and relationship logs.
 //! - [`files`]: sealed `SBOX` files (identity, session and bot keys), archives and portable files.
-//! - [`session`], [`transport`] and [`resolver`]: envelopes and their keys, frames and HTTP, DNS and host key pins.
+//! - [`session`], [`rpc`], [`transport`] and [`resolver`]: envelopes and their keys, the Cap'n Proto RPC they carry,
+//!   frames and HTTP, DNS and host key pins.
 //! - [`client`]: the client and its function sets ([`SocialboxClient::inbox`], [`SocialboxClient::chats`], …), the
 //!   outbox, the local history and bots.
 //! - [`server`]: the server side of the handshake, sessions and method dispatch, without I/O or policy.
@@ -66,7 +67,7 @@ mod locks;
 pub mod objects;
 pub mod protocol;
 pub mod resolver;
-mod rpc;
+pub mod rpc;
 pub mod server;
 pub mod session;
 pub mod transport;
