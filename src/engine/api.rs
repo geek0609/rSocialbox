@@ -1,7 +1,7 @@
 //! What an app sends to the engine and what comes back: requests, objects and updates.
 
-use crate::encoding::Bytes;
-use crate::objects::{Challenge, Peer, PeerAddress};
+use crate::encoding::{Bytes, Value};
+use crate::objects::{Challenge, Event, Peer, PeerAddress, UpdatePage};
 use crate::protocol::TransportType;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -97,6 +97,16 @@ pub struct AccountEntry {
     pub last_used: i64,
 }
 
+/// An update stream to follow, and from where.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct StreamPosition {
+    /// The stream, such as `inbox`, `direct` or a public space's address.
+    pub stream: String,
+    /// The `cursor` of the last page that was handled, or `None` to start from where the stream stands now.
+    #[serde(default)]
+    pub after: Option<i64>,
+}
+
 /// Where a client is in signing in. Pushed as [`Object::UpdateAccountState`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "@type", rename_all = "camelCase")]
@@ -179,6 +189,22 @@ pub enum Request {
         /// The passphrase to seal the file under, `None` for an open file.
         passphrase: Option<String>,
     },
+    /// Calls a method of the protocol by its name, as the signed-in account. The arguments and the result are as the
+    /// protocol defines them: sealed content is neither opened nor sealed. Answered with [`Object::MethodResult`].
+    CallMethod {
+        /// The method's name, such as `ping`.
+        method: String,
+        /// Its arguments by name, `None` for a method without any.
+        #[serde(default)]
+        arguments: Option<Value>,
+    },
+    /// Follows update streams until the client logs out or closes, in place of those it followed before: every page is
+    /// pushed once and in order, also after a reconnect. Answered with [`Object::Ok`].
+    FollowUpdates {
+        /// The streams. `None` follows the account's own from where they stand now, and an empty list stops.
+        #[serde(default)]
+        streams: Option<Vec<StreamPosition>>,
+    },
     /// Ends the session on the server and forgets it. The account key and local history stay.
     LogOut,
     /// Removes an account from the data directory: its session, account key and local history. Not the signed-in one.
@@ -206,6 +232,8 @@ impl std::fmt::Debug for Request {
             Self::AnswerChallenge { .. } => "AnswerChallenge(..)",
             Self::GetMe => "GetMe",
             Self::ExportIdentity { .. } => "ExportIdentity(..)",
+            Self::CallMethod { .. } => "CallMethod(..)",
+            Self::FollowUpdates { .. } => "FollowUpdates(..)",
             Self::LogOut => "LogOut",
             Self::RemoveAccount { .. } => "RemoveAccount(..)",
             Self::Close => "Close",
@@ -265,6 +293,23 @@ pub enum Object {
         /// The file's bytes.
         data: Bytes,
     },
+    /// What a method answered.
+    MethodResult {
+        /// The result as the protocol defines it.
+        value: Value,
+    },
+    /// The next page of a followed stream.
+    UpdatePage(UpdatePage),
+    /// An event of the signed-in account.
+    UpdateEvent {
+        /// The event.
+        event: Event,
+    },
+    /// A followed stream started over: whatever was derived from it must be read again.
+    UpdateStreamReset {
+        /// The stream.
+        stream: String,
+    },
     /// The client's sign-in state changed.
     UpdateAccountState {
         /// The account's new state.
@@ -298,6 +343,16 @@ impl std::fmt::Debug for Object {
                 .field("exists", exists)
                 .finish_non_exhaustive(),
             Self::Peer(peer) => f.debug_tuple("Peer").field(peer).finish(),
+            Self::MethodResult { .. } => f.write_str("MethodResult(..)"),
+            Self::UpdatePage(page) => f
+                .debug_struct("UpdatePage")
+                .field("stream", &page.stream)
+                .field("cursor", &page.cursor)
+                .finish_non_exhaustive(),
+            Self::UpdateEvent { .. } => f.write_str("UpdateEvent(..)"),
+            Self::UpdateStreamReset { stream } => {
+                f.debug_tuple("UpdateStreamReset").field(stream).finish()
+            }
             Self::UpdateAccountState { state } => {
                 f.debug_tuple("UpdateAccountState").field(state).finish()
             }
