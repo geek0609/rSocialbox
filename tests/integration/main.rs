@@ -7,6 +7,7 @@ mod accounts;
 mod boards;
 mod calls;
 mod chats;
+mod engine;
 mod files;
 mod mail;
 mod servers;
