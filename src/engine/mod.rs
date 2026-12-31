@@ -27,6 +27,7 @@
 
 mod actor;
 pub mod api;
+mod messaging;
 mod store;
 
 pub use api::*;
