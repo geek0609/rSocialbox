@@ -71,7 +71,8 @@ pub mod mail_folder {
 }
 
 /// How far a message's sender was verified.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 #[allow(missing_docs)]
 pub enum VerificationStatus {
     Verified,
