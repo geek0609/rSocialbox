@@ -1,8 +1,9 @@
 //! The engine in its JSON form, as the C API uses it.
 
-use crate::support::{COFFEE, random_address_at, scratch_dir};
-use rsocialbox::encoding::{Encoding, b64, encode_typed};
+use crate::support::{COFFEE, random_address_at, require_servers, resolver, scratch_dir, sign_in};
+use rsocialbox::encoding::{Encoding, b64, encode_typed, unb64};
 use rsocialbox::engine::{ClientId, ClientManager};
+use rsocialbox::files::IdentityFile;
 use serde_json::{Value, json};
 use std::time::Duration;
 
@@ -44,9 +45,13 @@ impl App {
             }
             let state = &response["object"]["state"];
             if state["@type"] == "waitChallenge" {
-                let named = state["challenge"]["parameters"]["field"] == "display_name";
-                let answer =
-                    json!({"@type": "answerChallenge", "answer": named.then_some("Test User")});
+                let challenge = &state["challenge"];
+                let answer = if challenge["input"]["type"] == "none" {
+                    Some("")
+                } else {
+                    (challenge["parameters"]["field"] == "display_name").then_some("Test User")
+                };
+                let answer = json!({"@type": "answerChallenge", "answer": answer});
                 self.last_request += 1;
                 self.manager.send_json(
                     self.client,
@@ -57,10 +62,10 @@ impl App {
         }
     }
 
-    async fn page_of(&self, stream: &str) -> Value {
+    async fn update(&self, kind: &str) -> Value {
         loop {
             let object = self.next().await["object"].take();
-            if object["@type"] == "updatePage" && object["stream"] == stream {
+            if object["@type"] == kind {
                 return object;
             }
         }
@@ -69,10 +74,8 @@ impl App {
 
 #[tokio::test]
 async fn an_app_signs_up_calls_methods_and_follows_updates() {
-    let Ok(mocks) = std::env::var("SOCIALBOX_DNS_MOCKS") else {
-        eprintln!("skipped: SOCIALBOX_DNS_MOCKS is not set");
-        return;
-    };
+    let resolver = require_servers!();
+    let mocks = std::env::var("SOCIALBOX_DNS_MOCKS").unwrap();
     let ok = json!({"@type": "ok"});
     let directory = scratch_dir("engine");
     let mut app = App::new();
@@ -102,14 +105,32 @@ async fn an_app_signs_up_calls_methods_and_follows_updates() {
     let unknown = json!({"@type": "callMethod", "method": "noSuchMethod", "arguments": {}});
     assert_eq!(app.ask(unknown).await["@type"], "error");
 
-    // from the start of the stream, which holds what signing up wrote
+    // from the start of a stream: signing up is in the account's
+    let follow = json!({"@type": "followUpdates", "streams": [{"stream": "account", "after": 0}]});
+    assert_eq!(app.ask(follow).await, ok);
+    app.update("updateEvent").await;
+
+    // pages of what another device writes
     let follow = json!({"@type": "followUpdates", "streams": [{"stream": "sync", "after": 0}]});
     assert_eq!(app.ask(follow).await, ok);
-    let page = app.page_of("sync").await;
+    let file = app
+        .ask(json!({"@type": "exportIdentity", "passphrase": null}))
+        .await;
+    let identity = unb64(file["data"].as_str().unwrap()).unwrap();
+    let identity = IdentityFile::from_bytes(&identity, None).unwrap();
+    let tablet = sign_in(&resolver, &identity).await;
+    tablet.sync().put("test.notes", "a", vec![1]).await.unwrap();
+    let page = app.update("updatePage").await;
+    assert_eq!(page["stream"], "sync");
     assert!(page["cursor"].as_i64() > Some(0), "{page}");
 
     assert_eq!(app.ask(json!({"@type": "logOut"})).await, ok);
     assert_eq!(app.ask(ping).await["@type"], "error");
+    // logging out ended the stream
+    tablet.sync().put("test.notes", "a", vec![2]).await.unwrap();
+    tablet.close();
+    let late = tokio::time::timeout(Duration::from_secs(2), app.manager.next()).await;
+    assert!(late.is_err(), "{late:?}");
     assert_eq!(app.ask(json!({"@type": "close"})).await, ok);
     let _ = std::fs::remove_dir_all(&directory);
 }

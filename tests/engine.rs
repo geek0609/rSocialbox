@@ -188,3 +188,54 @@ fn requests_and_objects_have_a_tagged_json_form() {
     let key: DeviceKey = serde_json::from_str(r#"{"@type":"secret","key":"BwcH"}"#).unwrap();
     assert!(matches!(key, DeviceKey::Secret { key } if key.0 == vec![7, 7, 7]));
 }
+
+#[tokio::test]
+async fn json_requests_are_read_or_answered_with_an_error() {
+    let directory = scratch("json");
+    let manager = ClientManager::new(tokio::runtime::Handle::current());
+    let client = manager.create_client_id();
+    next(&manager).await;
+
+    let refused = [
+        "not JSON",
+        r#"{"@type":"noSuchRequest"}"#,
+        r#"{"@type":"listAccounts"} trailing"#,
+        // read, but nobody is signed in
+        r#"{"@type":"callMethod","method":"ping"}"#,
+        r#"{"@type":"followUpdates"}"#,
+    ];
+    for (id, request) in (1..).zip(refused) {
+        manager.send_json(client, id, request.as_bytes());
+        let response = next(&manager).await;
+        assert_eq!((response.client_id, response.request_id), (client, id));
+        assert!(matches!(response.object, Object::Error { .. }), "{request}");
+    }
+
+    let parameters = serde_json::json!({
+        "@type": "setParameters",
+        "data_directory": directory,
+        "device_key": {"@type": "secret", "key": rsocialbox::encoding::b64(&[7; 32])},
+        "client_name": "engine-test",
+        "client_version": "1",
+    });
+    manager.send_json(client, 9, parameters.to_string().as_bytes());
+    assert!(matches!(next(&manager).await.object, Object::Ok));
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn objects_with_bytes_have_a_base64url_json_form() {
+    use rsocialbox::encoding::{Encoding, Value, encode_typed};
+
+    let response = Response {
+        client_id: 1,
+        request_id: 2,
+        object: Object::MethodResult {
+            value: Value::Map(vec![("key".into(), Value::Binary(vec![251, 255]))]),
+        },
+    };
+    assert_eq!(
+        String::from_utf8(encode_typed(Encoding::Json, &response).unwrap()).unwrap(),
+        r#"{"client_id":1,"request_id":2,"object":{"@type":"methodResult","value":{"key":"-_8"}}}"#
+    );
+}
