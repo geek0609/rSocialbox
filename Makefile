@@ -22,7 +22,7 @@ check:
 	$(CARGO) check --all-targets
 
 clippy:
-	$(CARGO) clippy --all-targets -- $(CLIPPY_FLAGS)
+	$(CARGO) clippy --workspace --all-targets -- $(CLIPPY_FLAGS)
 
 doc:
 	$(CARGO) doc --no-deps
@@ -35,7 +35,7 @@ docs:
 	cd target/doc && zip -qr ../rsocialbox-docs.zip . -x .lock
 
 fmt:
-	$(CARGO) fmt
+	$(CARGO) fmt --all
 
 clean:
 	$(CARGO) clean
