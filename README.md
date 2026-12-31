@@ -11,7 +11,7 @@ the local history layout.
 ## Layout
 
 | Module | What it holds |
-|------------------------------------|--------------------------------------------------------------------------------------------------------------------------|
+|-------------------------------------------|--------------------------------------------------------------------------------------------------------------------------|
 | `protocol` | the version, constants, server properties, method names and wire enums |
 | `encoding` | length-prefixed signing bytes, JSON, msgpack, and the Cap'n Proto codec (`encoding::schema`) |
 | `crypto` | typed keys, ML-DSA-65 signatures, the `x25519-mlkem768` KEM, seals, one-time codes, the transparency log and map |
@@ -20,7 +20,7 @@ the local history layout.
 | `files` | sealed `SBOX` files (identity, session and bot keys), archives (`files::archive`) and portable files (`files::portable`) |
 | `session`, `rpc`, `transport`, `resolver` | envelopes and their keys, the Cap'n Proto RPC they carry, TCP/WebSocket frames and HTTP, DNS records and host key pins |
 | `client` | the client, its function sets, the outbox, the local history (`client::history`) and bots (`client::bot`) |
-| `engine` | The front that owns clients and keeps them in one data directory |
+| `engine` | The front that owns clients and keeps them in one data directory, with their sign-in, mail and direct chats as requests |
 
 `cargo doc --open` shows the documentation of each part, with examples.
 
