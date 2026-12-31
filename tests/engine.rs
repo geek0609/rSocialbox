@@ -203,6 +203,9 @@ async fn json_requests_are_read_or_answered_with_an_error() {
         // read, but nobody is signed in
         r#"{"@type":"callMethod","method":"ping"}"#,
         r#"{"@type":"followUpdates"}"#,
+        r#"{"@type":"syncMail"}"#,
+        r#"{"@type":"sendMail","draft":{"type":"inbox.mail","to":["bob@coffee.com"],"text":"Hi"}}"#,
+        r#"{"@type":"syncDirectChats"}"#,
     ];
     for (id, request) in (1..).zip(refused) {
         manager.send_json(client, id, request.as_bytes());
@@ -238,4 +241,13 @@ fn objects_with_bytes_have_a_base64url_json_form() {
         String::from_utf8(encode_typed(Encoding::Json, &response).unwrap()).unwrap(),
         r#"{"client_id":1,"request_id":2,"object":{"@type":"methodResult","value":{"key":"-_8"}}}"#
     );
+}
+
+#[test]
+fn messages_stay_out_of_the_debug_form() {
+    let request: Request = serde_json::from_str(
+        r#"{"@type":"sendMail","draft":{"type":"inbox.mail","to":["bob@coffee.com"],"text":"private"}}"#,
+    )
+    .unwrap();
+    assert_eq!(format!("{request:?}"), "SendMail(..)");
 }
