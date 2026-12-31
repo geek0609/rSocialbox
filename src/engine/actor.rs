@@ -4,8 +4,9 @@
 use super::Shared;
 use super::api::{AccountState, ClientId, Object, Parameters, Request, RequestId, Response};
 use super::store::Store;
-use crate::client::{ChallengeHandler, RecoveryCode};
+use crate::client::{ChallengeHandler, RecoveryCode, StreamUpdate, UpdateStream};
 use crate::crypto::TypedKey;
+use crate::encoding::Value;
 use crate::files::IdentityFile;
 use crate::locks::Lock;
 use crate::objects::{Challenge, PeerAddress};
@@ -49,7 +50,7 @@ pub(crate) struct Actor {
     parameters: Option<Parameters>,
     store: Option<Arc<Store>>,
     client: Option<SocialboxClient>,
-    /// The account being signed in.
+    updates: Option<UpdateStream>,
     connecting: Option<PeerAddress>,
     challenge: Option<oneshot::Sender<Option<String>>>,
 }
@@ -68,6 +69,7 @@ impl Actor {
             parameters: None,
             store: None,
             client: None,
+            updates: None,
             connecting: None,
             challenge: None,
         }
@@ -77,8 +79,14 @@ impl Actor {
         self.update(Object::UpdateAccountState {
             state: self.state.clone(),
         });
-        while let Some(message) = messages.recv().await {
-            self.handle(message);
+        loop {
+            tokio::select! {
+                message = messages.recv() => match message {
+                    Some(message) => self.handle(message),
+                    None => break,
+                },
+                update = next_update(&mut self.updates) => self.stream_update(update),
+            }
             if self.state == AccountState::Closed {
                 break;
             }
@@ -135,6 +143,15 @@ impl Actor {
             Message::ChallengeAnswered(accepted) => {
                 self.update(Object::UpdateChallengeAnswered { accepted })
             }
+        }
+    }
+
+    fn stream_update(&mut self, update: Option<StreamUpdate>) {
+        match update {
+            Some(StreamUpdate::Page(page)) => self.update(Object::UpdatePage(page)),
+            Some(StreamUpdate::Event(event)) => self.update(Object::UpdateEvent { event }),
+            Some(StreamUpdate::Reset(stream)) => self.update(Object::UpdateStreamReset { stream }),
+            None => self.updates = None,
         }
     }
 
@@ -284,12 +301,34 @@ impl Actor {
                     },
                 );
             }
+            Request::CallMethod { method, arguments } => {
+                let client = self.client()?;
+                self.spawn(id, async move {
+                    let value = client
+                        .call_value(&method, arguments.unwrap_or(Value::Nil), None)
+                        .await?;
+                    Ok(Object::MethodResult { value })
+                });
+            }
+            Request::FollowUpdates { streams } => {
+                let client = self.client()?;
+                let streams: Vec<_> = match streams {
+                    Some(streams) => streams.into_iter().map(|s| (s.stream, s.after)).collect(),
+                    None => UpdateStream::own_streams(&client)
+                        .into_iter()
+                        .map(|stream| (stream, None))
+                        .collect(),
+                };
+                self.updates = (!streams.is_empty()).then(|| UpdateStream::start(&client, streams));
+                self.respond(id, Object::Ok);
+            }
             Request::LogOut => {
                 let (client, store) = (self.client()?, self.store()?);
                 if let Some(address) = client.address() {
                     store.forget_session(address)?;
                 }
                 self.client = None;
+                self.updates = None;
                 self.set_state(AccountState::WaitAccount);
                 self.spawn(id, async move {
                     let result = client.close_session().await;
@@ -307,6 +346,7 @@ impl Actor {
                 self.respond(id, Object::Ok);
             }
             Request::Close => {
+                self.updates = None;
                 if let Some(client) = self.client.take() {
                     let saved = self.store().and_then(|s| s.update_session(&client));
                     client.close();
@@ -387,6 +427,14 @@ impl Actor {
                 self.set_state(AccountState::WaitAccount);
             }
         }
+    }
+}
+
+/// The next update of the followed streams; waits forever when none are followed.
+async fn next_update(updates: &mut Option<UpdateStream>) -> Option<StreamUpdate> {
+    match updates {
+        Some(updates) => updates.next().await,
+        None => std::future::pending().await,
     }
 }
 
