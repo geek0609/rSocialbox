@@ -27,24 +27,7 @@ impl LocalHistory {
         self.inner.state.locked().mark(DIRECT_ARRIVALS_MARK, now);
         let chats = self.inner.client.chats();
         let ledger = chats.list_arrivals().await?;
-        loop {
-            let cursor = self.cursors().get(stream::DIRECT).copied().unwrap_or(0);
-            let from = [UpdateCursor::of(stream::DIRECT, Some(cursor))];
-            let batch = self.inner.client.updates().poll(&from, None, None).await?;
-            let Some(page) = batch.streams.into_iter().next() else {
-                break;
-            };
-            if page.reset || page.floor.is_some_and(|floor| floor > cursor) {
-                let mut state = self.inner.state.locked();
-                state.marks.insert(DIRECT_ARRIVALS_MARK.into(), now);
-                state.dirty = true;
-            }
-            self.on_update(&page).await?;
-            if !page.more || page.cursor <= cursor {
-                break;
-            }
-        }
-        self.flush()?;
+        self.keep_direct_pages().await?;
         let since = self.inner.state.locked().mark(DIRECT_ARRIVALS_MARK, now);
         let hidden = self.missing(stream::DIRECT, arrival_day(since) + 1, ledger)?;
         if hidden.is_empty() {
@@ -61,6 +44,32 @@ impl LocalHistory {
                 hidden.len()
             ),
         ))
+    }
+
+    /// Keeps every direct chat event the server holds that is not kept yet.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the events cannot be read, or the history cannot be written.
+    pub(crate) async fn keep_direct_pages(&self) -> Result<()> {
+        loop {
+            let cursor = self.cursors().get(stream::DIRECT).copied().unwrap_or(0);
+            let from = [UpdateCursor::of(stream::DIRECT, Some(cursor))];
+            let batch = self.inner.client.updates().poll(&from, None, None).await?;
+            let Some(page) = batch.streams.into_iter().next() else {
+                break;
+            };
+            if page.reset || page.floor.is_some_and(|floor| floor > cursor) {
+                let mut state = self.inner.state.locked();
+                state.marks.insert(DIRECT_ARRIVALS_MARK.into(), now_ms());
+                state.dirty = true;
+            }
+            self.on_update(&page).await?;
+            if !page.more || page.cursor <= cursor {
+                break;
+            }
+        }
+        self.flush()
     }
 
     /// The ids of a ledger, from a day on, that an archive does not hold.
