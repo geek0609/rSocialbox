@@ -151,8 +151,7 @@ jobs:
             *-windows-*)
               cp lib/socialbox.dll .
               clang -Iinclude smoke.c lib/socialbox.dll.lib -o shared.exe
-              # clang names the C runtime itself, in place of the linker's own option for it
-              libraries=(); for library in "${system[@]}"; do case "$library" in /*) ;; *) libraries+=("$library") ;; esac; done
+              libraries=(); for library in "${system[@]}"; do case "$library" in /*) ;; *) libraries+=("-l${library%.lib}") ;; esac; done
               clang -Iinclude smoke.c lib/socialbox.lib "${libraries[@]}" -o static.exe ;;
             *-apple-*)
               arch=${TARGET%%-*}; arch=${arch/aarch64/arm64}
