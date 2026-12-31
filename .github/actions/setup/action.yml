@@ -5,6 +5,9 @@ inputs:
   toolchain:
     description: The Rust toolchain
     default: stable
+  target:
+    description: The platform to build for, when a job names one
+    default: ""
 
 runs:
   using: composite
@@ -17,6 +20,13 @@ runs:
         rustup toolchain install "$TOOLCHAIN" --profile minimal --component clippy,rustfmt
         rustup default "$TOOLCHAIN"
         rustc --version
+
+    - name: Add the target platform
+      if: inputs.target != ''
+      shell: bash
+      env:
+        TARGET: ${{ inputs.target }}
+      run: rustup target add "$TARGET"
 
     - name: Install Cap'n Proto
       shell: bash
@@ -33,3 +43,5 @@ runs:
 
     - name: Restore the build cache
       uses: Swatinem/rust-cache@v2
+      with:
+        key: ${{ inputs.target }}
