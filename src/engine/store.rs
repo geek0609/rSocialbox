@@ -19,6 +19,7 @@ const PINS: &str = "pins.json";
 const DEVICE_KEY_ID: &str = "device:1";
 const SESSION: &str = "session.sbkey";
 const IDENTITY: &str = "identity.sbkey";
+const HISTORY: &str = "history";
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -221,6 +222,11 @@ impl Store {
             std::fs::remove_dir_all(&directory)?;
         }
         self.update(|r| r.accounts.retain(|a| &a.address != address))
+    }
+
+    /// Where an account's local history is kept.
+    pub(crate) fn history_directory(&self, address: &PeerAddress) -> PathBuf {
+        self.account_directory(address).join(HISTORY)
     }
 
     fn account_directory(&self, address: &PeerAddress) -> PathBuf {
