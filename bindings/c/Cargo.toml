@@ -1,0 +1,24 @@
+[package]
+name = "rsocialbox-c"
+description = "The C API of rsocialbox, as a shared and a static library"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+name = "socialbox"
+crate-type = ["cdylib", "staticlib"]
+doc = false
+
+[dependencies]
+rsocialbox = { path = "../.." }
+tokio = { version = "1.54.1", features = ["rt-multi-thread"] }
+
+[lints.rust]
+missing_docs = "warn"
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+undocumented_unsafe_blocks = "warn"
