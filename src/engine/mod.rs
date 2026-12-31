@@ -31,6 +31,7 @@ mod store;
 
 pub use api::*;
 
+use crate::encoding::{Encoding, decode_typed};
 use crate::locks::Lock;
 use actor::{Actor, Message};
 use std::collections::HashMap;
@@ -124,6 +125,21 @@ impl ClientManager {
                 request_id,
                 object,
             });
+        }
+    }
+
+    /// Sends a request in its JSON form, where bytes are unpadded base64url. One that cannot be read is answered with
+    /// [`Object::Error`].
+    pub fn send_json(&self, client_id: ClientId, request_id: RequestId, request: &[u8]) {
+        match decode_typed(Encoding::Json, request) {
+            Ok(request) => self.send(client_id, request_id, request),
+            Err(e) => {
+                let _ = self.shared.responses.send(Response {
+                    client_id,
+                    request_id,
+                    object: Object::error(&e),
+                });
+            }
         }
     }
 
