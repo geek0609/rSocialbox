@@ -1,10 +1,19 @@
-[package]
-name = "rsocialbox"
+[workspace]
+members = ["bindings/c"]
+
+[workspace.package]
 version = "1.0.0"
 edition = "2024"
 rust-version = "1.89"
-description = "Async client library for Socialbox: accounts, sync, contacts, mail, files, boards, chats, bots, archives and local history"
 license = "GPL-2.0-only"
+
+[package]
+name = "rsocialbox"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Async client library for Socialbox: accounts, sync, contacts, mail, files, boards, chats, bots, archives and local history"
+license.workspace = true
 readme = "README.md"
 keywords = ["socialbox", "messaging", "client", "e2ee", "federation"]
 categories = ["network-programming", "cryptography", "api-bindings"]
@@ -62,6 +71,9 @@ opt-level = 1
 
 [profile.dev.package."*"]
 opt-level = 3
+
+[profile.release]
+lto = "thin"
 
 [dev-dependencies]
 tokio = { version = "1.54.1", features = ["test-util"] }
