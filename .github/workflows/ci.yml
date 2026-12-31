@@ -33,7 +33,7 @@ jobs:
         uses: ./.github/actions/setup
 
       - name: Check the formatting
-        run: cargo fmt --check
+        run: cargo fmt --all --check
 
       - name: Run Clippy
         run: make clippy CLIPPY_FLAGS="-D warnings"
@@ -97,10 +97,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # a library needs at least the glibc it was built with, so not the newest Ubuntu
           - target: x86_64-unknown-linux-gnu
-            os: ubuntu-latest
+            os: ubuntu-24.04
           - target: aarch64-unknown-linux-gnu
-            os: ubuntu-26.04-arm
+            os: ubuntu-24.04-arm
           - target: x86_64-pc-windows-msvc
             os: windows-latest
           - target: aarch64-pc-windows-msvc
@@ -114,6 +115,9 @@ jobs:
         shell: bash
     env:
       TARGET: ${{ matrix.target }}
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
+      CARGO_TARGET_AARCH64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
@@ -126,28 +130,40 @@ jobs:
           target: ${{ matrix.target }}
 
       - name: Build the library
-        run: cargo build --release --locked --target "$TARGET" --message-format=json-render-diagnostics > build.json
+        run: cargo rustc -p rsocialbox-c --release --locked --target "$TARGET" -- --print native-static-libs=static-libs.txt
 
-      # rustc also needs the libraries of the dependencies, and the procedural macros they name
       - name: Pack the library
         run: |
-          mkdir -p dist/lib
-          jq -r --arg target "$TARGET" '
-            select(.reason == "compiler-artifact")
-            | (.target.kind | index("proc-macro")) as $macro
-            | .filenames[]
-            | select(($macro and test("\\.(so|dylib|dll)$")) or (contains($target) and endswith(".rlib")))
-          ' build.json | tr -d '\r' | while IFS= read -r file; do cp "$file" dist/lib/; done
-          cp LICENSE dist/
-          rustc -vV > dist/rustc.txt
-          tar -czf "rsocialbox-$TARGET.tar.gz" -C dist lib LICENSE rustc.txt
+          mkdir -p dist/include dist/lib
+          cp bindings/c/include/socialbox.h dist/include/
+          for file in libsocialbox.so libsocialbox.dylib libsocialbox.a socialbox.dll socialbox.dll.lib socialbox.lib; do
+            if [ -e "target/$TARGET/release/$file" ]; then cp "target/$TARGET/release/$file" dist/lib/; fi
+          done
+          cp LICENSE static-libs.txt dist/
+          tar -czf "rsocialbox-$TARGET.tar.gz" -C dist include lib LICENSE static-libs.txt
 
       - name: Use the library
         run: |
-          mkdir use && tar -xzf "rsocialbox-$TARGET.tar.gz" -C use && cd use
-          echo 'fn main() { let _ = rsocialbox::SocialboxClient::builder(); }' > main.rs
-          rustc --edition 2024 --target "$TARGET" --extern rsocialbox=lib/librsocialbox.rlib -L dependency=lib -o main.exe main.rs
-          ./main.exe
+          mkdir use && tar -xzf "rsocialbox-$TARGET.tar.gz" -C use
+          cp bindings/c/tests/smoke.c use/ && cd use
+          read -ra system < static-libs.txt || true
+          case "$TARGET" in
+            *-windows-*)
+              cp lib/socialbox.dll .
+              clang -Iinclude smoke.c lib/socialbox.dll.lib -o shared.exe
+              # clang names the C runtime itself, in place of the linker's own option for it
+              libraries=(); for library in "${system[@]}"; do case "$library" in /*) ;; *) libraries+=("$library") ;; esac; done
+              clang -Iinclude smoke.c lib/socialbox.lib "${libraries[@]}" -o static.exe ;;
+            *-apple-*)
+              arch=${TARGET%%-*}; arch=${arch/aarch64/arm64}
+              clang -arch "$arch" -Iinclude smoke.c lib/libsocialbox.dylib -Wl,-rpath,@loader_path/lib -o shared.exe
+              clang -arch "$arch" -Iinclude smoke.c lib/libsocialbox.a "${system[@]}" -o static.exe ;;
+            *)
+              cc -Iinclude smoke.c lib/libsocialbox.so "-Wl,-rpath,\$ORIGIN/lib" -o shared.exe
+              cc -Iinclude smoke.c lib/libsocialbox.a "${system[@]}" -o static.exe ;;
+          esac
+          ./shared.exe
+          ./static.exe
 
       - name: Upload the library
         uses: actions/upload-artifact@v7
