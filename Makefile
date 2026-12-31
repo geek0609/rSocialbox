@@ -3,10 +3,13 @@ CARGO ?= cargo
 DNS_MOCKS ?= $(CURDIR)/tests/servers/dns-mocks.txt
 COMPOSE := docker compose -f tests/servers/docker-compose.yml
 
-.PHONY: build test integration check clippy doc docs fmt clean docker-up docker-down docker-logs
+.PHONY: build package test integration check clippy doc docs fmt clean docker-up docker-down docker-logs
 
 build:
 	$(CARGO) build
+
+package:
+	$(CARGO) package --locked
 
 test:
 	$(CARGO) test
