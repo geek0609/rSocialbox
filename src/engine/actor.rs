@@ -3,6 +3,7 @@
 
 use super::Shared;
 use super::api::{AccountState, ClientId, Object, Parameters, Request, RequestId, Response};
+use super::messaging::Messaging;
 use super::store::Store;
 use crate::client::{ChallengeHandler, RecoveryCode, StreamUpdate, UpdateStream};
 use crate::crypto::TypedKey;
@@ -21,6 +22,7 @@ pub(crate) enum Message {
     SignedIn(RequestId, Result<(SocialboxClient, Option<String>)>),
     Challenge(Challenge, oneshot::Sender<Option<String>>),
     ChallengeAnswered(bool),
+    Closed(RequestId, Result<()>),
 }
 
 /// Asks the app through the actor, which pushes the challenge as an update.
@@ -50,6 +52,7 @@ pub(crate) struct Actor {
     parameters: Option<Parameters>,
     store: Option<Arc<Store>>,
     client: Option<SocialboxClient>,
+    messaging: Option<Arc<Messaging>>,
     updates: Option<UpdateStream>,
     connecting: Option<PeerAddress>,
     challenge: Option<oneshot::Sender<Option<String>>>,
@@ -69,6 +72,7 @@ impl Actor {
             parameters: None,
             store: None,
             client: None,
+            messaging: None,
             updates: None,
             connecting: None,
             challenge: None,
@@ -143,6 +147,13 @@ impl Actor {
             Message::ChallengeAnswered(accepted) => {
                 self.update(Object::UpdateChallengeAnswered { accepted })
             }
+            Message::Closed(id, result) => match result {
+                Ok(()) => {
+                    self.respond(id, Object::Ok);
+                    self.set_state(AccountState::Closed);
+                }
+                Err(e) => self.respond(id, Object::error(&e)),
+            },
         }
     }
 
@@ -165,6 +176,23 @@ impl Actor {
         self.client
             .clone()
             .ok_or_else(|| Error::invalid("no account is signed in"))
+    }
+
+    /// Runs work on the account's mail and chats as [`Self::spawn`] does.
+    fn message<F>(
+        &self,
+        request_id: RequestId,
+        work: impl FnOnce(Arc<Messaging>) -> F,
+    ) -> Result<()>
+    where
+        F: Future<Output = Result<Object>> + Send + 'static,
+    {
+        let messaging = self
+            .messaging
+            .clone()
+            .ok_or_else(|| Error::invalid("no account is signed in"))?;
+        self.spawn(request_id, work(messaging));
+        Ok(())
     }
 
     fn request(&mut self, id: RequestId, request: Request) -> Result<()> {
@@ -322,6 +350,35 @@ impl Actor {
                 self.updates = (!streams.is_empty()).then(|| UpdateStream::start(&client, streams));
                 self.respond(id, Object::Ok);
             }
+            Request::SyncMail => self.message(id, async move |m| m.sync_mail().await)?,
+            Request::ListMail => self.message(id, async move |m| m.list_mail().await)?,
+            Request::OpenMail { delivery_uuid } => {
+                self.message(id, async move |m| m.open_mail(delivery_uuid).await)?;
+            }
+            Request::SendMail { draft } => {
+                self.message(id, async move |m| m.send_mail(&draft).await)?;
+            }
+            Request::AnswerChatInvitation {
+                delivery_uuid,
+                accept,
+            } => self.message(id, async move |m| {
+                m.answer_invitation(delivery_uuid, accept).await
+            })?,
+            Request::StartDirectChat { peer } => {
+                self.message(id, async move |m| m.start_direct(&peer).await)?;
+            }
+            Request::ListDirectChats => self.message(id, async move |m| m.list_direct().await)?,
+            Request::GetDirectChat { chat_uuid } => {
+                self.message(id, async move |m| m.get_direct(chat_uuid).await)?;
+            }
+            Request::SyncDirectChats => self.message(id, async move |m| m.sync_direct().await)?,
+            Request::SendDirectMessage {
+                chat_uuid,
+                content,
+                reply_to,
+            } => self.message(id, async move |m| {
+                m.send_direct(chat_uuid, *content, reply_to).await
+            })?,
             Request::LogOut => {
                 let (client, store) = (self.client()?, self.store()?);
                 if let Some(address) = client.address() {
@@ -329,11 +386,16 @@ impl Actor {
                 }
                 self.client = None;
                 self.updates = None;
+                let messaging = self.messaging.take();
                 self.set_state(AccountState::WaitAccount);
                 self.spawn(id, async move {
+                    let kept = match messaging {
+                        Some(messaging) => messaging.close().await,
+                        None => Ok(()),
+                    };
                     let result = client.close_session().await;
                     client.close();
-                    result.map(|_| Object::Ok)
+                    result.and(kept).map(|()| Object::Ok)
                 });
             }
             Request::RemoveAccount { address } => {
@@ -349,11 +411,20 @@ impl Actor {
                 self.updates = None;
                 if let Some(client) = self.client.take() {
                     let saved = self.store().and_then(|s| s.update_session(&client));
-                    client.close();
-                    saved?;
+                    let messaging = self.messaging.take();
+                    let inbox = self.inbox.clone();
+                    tokio::spawn(async move {
+                        let kept = match messaging {
+                            Some(messaging) => messaging.close().await,
+                            None => Ok(()),
+                        };
+                        client.close();
+                        let _ = inbox.send(Message::Closed(id, saved.and(kept)));
+                    });
+                } else {
+                    self.respond(id, Object::Ok);
+                    self.set_state(AccountState::Closed);
                 }
-                self.respond(id, Object::Ok);
-                self.set_state(AccountState::Closed);
             }
         }
         Ok(())
@@ -418,6 +489,10 @@ impl Actor {
                     .address()
                     .cloned()
                     .expect("a signed-in client has an address");
+                if let Ok(store) = self.store() {
+                    let directory = store.history_directory(&address);
+                    self.messaging = Some(Arc::new(Messaging::new(client.clone(), directory)));
+                }
                 self.client = Some(client);
                 self.respond(id, Object::Ok);
                 self.set_state(AccountState::Ready { address });
