@@ -1,10 +1,18 @@
 //! What an app sends to the engine and what comes back: requests, objects and updates.
 
+use crate::client::inbox::{MailDraft, MailboxEntry, VerificationStatus};
 use crate::encoding::{Bytes, Value};
-use crate::objects::{Challenge, Event, Peer, PeerAddress, UpdatePage};
+use crate::objects::{
+    Alias, AuthorStatus, Challenge, ChatContent, ChatMessage, ChatMessageView, DeliveryResult,
+    DirectChat, Event, InboxCategory, MailContent, Message, MessageSummary, Peer, PeerAddress,
+    UpdatePage,
+};
 use crate::protocol::TransportType;
 use serde::{Deserialize, Serialize};
+use serde_with::skip_serializing_none;
+use std::collections::BTreeMap;
 use std::path::PathBuf;
+use uuid::Uuid;
 
 /// A client (one account at a time) of a [`super::ClientManager`].
 pub type ClientId = u32;
@@ -107,6 +115,132 @@ pub struct StreamPosition {
     pub after: Option<i64>,
 }
 
+/// A mail of the mailbox, as listed.
+#[skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MailEntry {
+    /// The delivery, which [`Request::OpenMail`] takes.
+    pub delivery_uuid: Uuid,
+    /// The stored item, which the `inbox` methods take.
+    pub item_uuid: Uuid,
+    /// Its category.
+    pub category: InboxCategory,
+    /// When it arrived (ms).
+    pub received: i64,
+    /// Whether a bot sent it.
+    pub bot: bool,
+    /// How far its sender was verified. Anything but `verified` needs to be shown to the user.
+    pub status: VerificationStatus,
+    /// Why, when not verified.
+    pub reason: Option<String>,
+    /// What it is about, `None` when it did not open.
+    pub summary: Option<MessageSummary>,
+}
+
+impl From<&MailboxEntry> for MailEntry {
+    fn from(entry: &MailboxEntry) -> Self {
+        Self {
+            delivery_uuid: entry.item.delivery_uuid,
+            item_uuid: entry.item.item_uuid,
+            category: entry.category(),
+            received: entry.item.received,
+            bot: entry.item.bot,
+            status: entry.verification.status,
+            reason: entry.verification.reason.clone(),
+            summary: entry.summary.clone(),
+        }
+    }
+}
+
+/// A mail with its content.
+#[skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct OpenedMail {
+    /// The mail as listed.
+    pub entry: MailEntry,
+    /// The message, with only the items that passed the checks.
+    pub message: Message,
+    /// The content of a mail, `None` for other kinds of message.
+    pub mail: Option<MailContent>,
+}
+
+/// What sending a mail did.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MailSent {
+    /// The message.
+    pub message_uuid: Uuid,
+    /// The sender's own copy.
+    pub sent_delivery_uuid: Uuid,
+    /// The outcome of each delivery.
+    pub results: Vec<DeliveryResult>,
+}
+
+/// A direct chat, without its keys.
+#[skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DirectChatEntry {
+    /// The chat.
+    pub chat_uuid: Uuid,
+    /// The other account.
+    pub peer: PeerAddress,
+    /// `pending`, `active`, `declined` or `closed`.
+    pub state: String,
+    /// Whether this account started it.
+    pub initiator: bool,
+    /// When it was created (ms).
+    pub created: i64,
+    /// Who of another network the peer speaks for.
+    pub alias: Option<Alias>,
+}
+
+impl From<&DirectChat> for DirectChatEntry {
+    fn from(chat: &DirectChat) -> Self {
+        Self {
+            chat_uuid: chat.chat_uuid,
+            peer: chat.peer.clone(),
+            state: chat.state.clone(),
+            initiator: chat.initiator,
+            created: chat.created,
+            alias: chat.alias.clone(),
+        }
+    }
+}
+
+/// A chat message with its content, newest edit and reactions.
+#[skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChatMessageEntry {
+    /// The signed message.
+    pub message: ChatMessage,
+    /// Its content (of the newest edit), `None` once deleted.
+    pub content: Option<ChatContent>,
+    /// The newest edit.
+    pub edit: Option<ChatMessage>,
+    /// Its position in the chat.
+    pub seq: i64,
+    /// Whether its author deleted it.
+    pub deleted: bool,
+    /// How many reacted, by emoji.
+    pub reactions: BTreeMap<String, i64>,
+    /// How far its author was verified.
+    pub author: Option<AuthorStatus>,
+}
+
+impl ChatMessageEntry {
+    /// The entry of a view, `None` for a service message.
+    pub(crate) fn of(view: ChatMessageView) -> Option<Self> {
+        Some(Self {
+            message: view.message?,
+            content: view.content,
+            edit: view.edit,
+            seq: view.seq,
+            deleted: view.deleted,
+            reactions: view.reactions,
+            author: view.author,
+        })
+    }
+}
+
 /// Where a client is in signing in. Pushed as [`Object::UpdateAccountState`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "@type", rename_all = "camelCase")]
@@ -205,6 +339,53 @@ pub enum Request {
         #[serde(default)]
         streams: Option<Vec<StreamPosition>>,
     },
+    /// Reads what changed in the mailbox since the last call of this client, everything the first time. Answered with
+    /// [`Object::MailEntries`].
+    SyncMail,
+    /// The mailbox as of the last [`Request::SyncMail`]. Answered with [`Object::MailEntries`].
+    ListMail,
+    /// Opens a mail of the mailbox. Answered with [`Object::OpenedMail`].
+    OpenMail {
+        /// The mail's delivery.
+        delivery_uuid: Uuid,
+    },
+    /// Seals and sends a mail. Answered with [`Object::MailSent`].
+    SendMail {
+        /// The mail.
+        draft: Box<MailDraft>,
+    },
+    /// Accepts or declines a chat invitation that came by mail. Answered with [`Object::ChatAnswered`].
+    AnswerChatInvitation {
+        /// The invitation's delivery.
+        delivery_uuid: Uuid,
+        /// Whether to join.
+        accept: bool,
+    },
+    /// Starts a direct chat, or returns the open one. Answered with [`Object::DirectChat`].
+    StartDirectChat {
+        /// The other account.
+        peer: PeerAddress,
+    },
+    /// The account's direct chats. Answered with [`Object::DirectChats`].
+    ListDirectChats,
+    /// A direct chat with its newest messages. Answered with [`Object::DirectChatView`].
+    GetDirectChat {
+        /// The chat.
+        chat_uuid: Uuid,
+    },
+    /// Takes in what arrived in direct chats, and keeps it in the data directory before the server forgets it. Answered
+    /// with [`Object::ChatMessages`]: the messages that are new, edited, deleted or reacted to.
+    SyncDirectChats,
+    /// Seals and sends a direct message. Answered with [`Object::ChatMessage`].
+    SendDirectMessage {
+        /// The chat.
+        chat_uuid: Uuid,
+        /// The content.
+        content: Box<ChatContent>,
+        /// The message it answers.
+        #[serde(default)]
+        reply_to: Option<Uuid>,
+    },
     /// Ends the session on the server and forgets it. The account key and local history stay.
     LogOut,
     /// Removes an account from the data directory: its session, account key and local history. Not the signed-in one.
@@ -234,6 +415,16 @@ impl std::fmt::Debug for Request {
             Self::ExportIdentity { .. } => "ExportIdentity(..)",
             Self::CallMethod { .. } => "CallMethod(..)",
             Self::FollowUpdates { .. } => "FollowUpdates(..)",
+            Self::SyncMail => "SyncMail",
+            Self::ListMail => "ListMail",
+            Self::OpenMail { .. } => "OpenMail(..)",
+            Self::SendMail { .. } => "SendMail(..)",
+            Self::AnswerChatInvitation { .. } => "AnswerChatInvitation(..)",
+            Self::StartDirectChat { .. } => "StartDirectChat(..)",
+            Self::ListDirectChats => "ListDirectChats",
+            Self::GetDirectChat { .. } => "GetDirectChat(..)",
+            Self::SyncDirectChats => "SyncDirectChats",
+            Self::SendDirectMessage { .. } => "SendDirectMessage(..)",
             Self::LogOut => "LogOut",
             Self::RemoveAccount { .. } => "RemoveAccount(..)",
             Self::Close => "Close",
@@ -298,6 +489,46 @@ pub enum Object {
         /// The result as the protocol defines it.
         value: Value,
     },
+    /// Mail of the mailbox, newest last.
+    MailEntries {
+        /// The mail.
+        entries: Vec<MailEntry>,
+    },
+    /// A mail with its content.
+    OpenedMail(Box<OpenedMail>),
+    /// What sending a mail did.
+    MailSent(MailSent),
+    /// An invitation was answered.
+    ChatAnswered {
+        /// The joined chat, `None` when declined.
+        chat: Option<String>,
+    },
+    /// A direct chat.
+    DirectChat(DirectChatEntry),
+    /// The account's direct chats.
+    DirectChats {
+        /// The chats.
+        chats: Vec<DirectChatEntry>,
+    },
+    /// A direct chat with its messages.
+    DirectChatView {
+        /// The chat.
+        chat: DirectChatEntry,
+        /// Its newest messages, oldest first.
+        messages: Vec<ChatMessageEntry>,
+        /// The newest message each side read, by address.
+        read_markers: BTreeMap<String, Uuid>,
+    },
+    /// Messages of direct chats.
+    ChatMessages {
+        /// The messages.
+        messages: Vec<ChatMessageEntry>,
+    },
+    /// A message that was sent.
+    ChatMessage {
+        /// The signed message.
+        message: ChatMessage,
+    },
     /// The next page of a followed stream.
     UpdatePage(UpdatePage),
     /// An event of the signed-in account.
@@ -344,6 +575,16 @@ impl std::fmt::Debug for Object {
                 .finish_non_exhaustive(),
             Self::Peer(peer) => f.debug_tuple("Peer").field(peer).finish(),
             Self::MethodResult { .. } => f.write_str("MethodResult(..)"),
+            // what people wrote each other stays out of logs
+            Self::MailEntries { entries } => write!(f, "MailEntries({})", entries.len()),
+            Self::OpenedMail(_) => f.write_str("OpenedMail(..)"),
+            Self::MailSent(_) => f.write_str("MailSent(..)"),
+            Self::ChatAnswered { .. } => f.write_str("ChatAnswered(..)"),
+            Self::DirectChat(_) => f.write_str("DirectChat(..)"),
+            Self::DirectChats { chats } => write!(f, "DirectChats({})", chats.len()),
+            Self::DirectChatView { .. } => f.write_str("DirectChatView(..)"),
+            Self::ChatMessages { messages } => write!(f, "ChatMessages({})", messages.len()),
+            Self::ChatMessage { .. } => f.write_str("ChatMessage(..)"),
             Self::UpdatePage(page) => f
                 .debug_struct("UpdatePage")
                 .field("stream", &page.stream)
